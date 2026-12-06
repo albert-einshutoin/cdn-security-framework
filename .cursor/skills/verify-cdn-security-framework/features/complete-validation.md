@@ -79,6 +79,17 @@ From GitHub Actions:
 - Exit code: 0 (Vitest accepts this failure rate)
 - Not a product bug - this is expected behavior
 
+**test:package can fail if working tree is polluted:**
+- Symptom: `examples/*/policy/security.yml` missing yaml-language-server hints
+- Cause: Running `init` commands in `examples/` directories instead of temporary directories
+- Prevention: All `init` and `build` commands must use `mktemp -d` temporary directories
+- Verification: `git status --porcelain` must be empty before and after each feature test
+
+**test:release-matrix includes test:package:**
+- Runs: test:api-contract, test:package (11 negative cases + packed install smoke tests)
+- Expected: Exit 0 when all package smoke tests pass
+- Failure patterns: Same as test:package above (working tree pollution)
+
 ## Gotchas
 
 - `npm run test:ci` runs `npm audit` first. If your `package-lock.json` has known vulnerabilities (even in devDependencies), the whole CI fails. This is by design. Update vulnerable packages or accept the risk (not recommended for production).

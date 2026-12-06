@@ -35,39 +35,48 @@ From examples:
 1. **Init with balanced profile:**
    ```bash
    cd "$VERIFY_DIR"
-   rm -rf /tmp/csf-verify-init && mkdir -p /tmp/csf-verify-init && cd /tmp/csf-verify-init
+   TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
    node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --profile balanced
+   cat policy/security.yml | grep -q 'version: 2' && echo "PASS: Policy schema version 2"
+   cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
+   git status --porcelain  # Must be empty
    ```
-   - **Expected:** Exit 0. Files created:
+   - **Expected:** Exit 0. Files created in temporary directory:
      - `policy/security.yml` 
      - `policy/profiles/balanced.yml`
      - `wrangler.toml` (Cloudflare platform specific)
-   - **Verification:** `cat policy/security.yml | grep -q 'version: 2' && echo "PASS: Policy schema version 2"`
+   - **Verification:** Policy schema version 2, working tree clean
 
 2. **Init with strict profile:**
    ```bash
    cd "$VERIFY_DIR"
-   rm -rf /tmp/csf-verify-init-strict && mkdir -p /tmp/csf-verify-init-strict && cd /tmp/csf-verify-init-strict
+   TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
    node "$VERIFY_DIR/bin/cli.js" init --platform aws --profile strict
+   cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
+   git status --porcelain  # Must be empty
    ```
-   - **Expected:** Exit 0. `policy/security.yml` and `policy/profiles/strict.yml` created.
+   - **Expected:** Exit 0. Files created in temporary directory. Working tree clean.
 
 3. **Init from archetype:**
    ```bash
    cd "$VERIFY_DIR"
-   rm -rf /tmp/csf-verify-init-archetype && mkdir -p /tmp/csf-verify-init-archetype && cd /tmp/csf-verify-init-archetype
+   TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
    node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --archetype rest-api
+   cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
+   git status --porcelain  # Must be empty
    ```
-   - **Expected:** Exit 0. `policy/security.yml` tailored for REST API use case.
+   - **Expected:** Exit 0. Policy tailored for REST API created in temporary directory. Working tree clean.
 
 4. **Idempotency check (should refuse without --force):**
    ```bash
    cd "$VERIFY_DIR"
-   rm -rf /tmp/csf-verify-init-idem && mkdir -p /tmp/csf-verify-init-idem && cd /tmp/csf-verify-init-idem
+   TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
    node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --profile balanced
    node "$VERIFY_DIR/bin/cli.js" init --platform aws --profile strict 2>&1 | grep -q "already exists" && echo "PASS: Refused to overwrite" || echo "FAIL: Should have refused"
+   cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
+   git status --porcelain  # Must be empty
    ```
-   - **Expected:** Second init exits non-zero or prints a warning. Does not overwrite `policy/security.yml` without `--force`.
+   - **Expected:** Second init exits non-zero or prints a warning. Does not overwrite `policy/security.yml` without `--force`. Working tree clean.
 
 **Evidence to capture:**
 - Exit code and stdout/stderr from each `init` command

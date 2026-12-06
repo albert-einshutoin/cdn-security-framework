@@ -30,26 +30,31 @@ From CLI help:
 1. **Compile Cloudflare Workers code from base.yml:**
    ```bash
    cd "$VERIFY_DIR"
-   node bin/cli.js build --target cloudflare --policy policy/base.yml --out-dir dist
+   node bin/cli.js build --target cloudflare --policy policy/base.yml --out-dir dist --allow-waf-approximation
    ```
    - **Expected:** Exit 0. Generated files:
      - `dist/edge/cloudflare/index.ts` (Cloudflare Workers TypeScript)
-     - Possibly `dist/waf/cloudflare-ruleset.json` (if WAF generation is enabled)
+     - `dist/infra/*.tf.json` (Terraform config)
    - **Verification:** `[ -f dist/edge/cloudflare/index.ts ]` returns true. File size > 1KB.
+   - **Note:** `--allow-waf-approximation` required because `policy/base.yml` uses AWS managed rules with no exact Cloudflare equivalent.
 
-2. **Compile from examples/cloudflare:**
+2. **Compile from examples/cloudflare (using temporary directory):**
    ```bash
-   cd "$VERIFY_DIR/examples/cloudflare"
-   rm -rf dist/ policy/ wrangler.toml
+   cd "$VERIFY_DIR"
+   TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
    node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --profile balanced
-   node "$VERIFY_DIR/bin/cli.js" build --target cloudflare --policy policy/security.yml --out-dir dist
+   node "$VERIFY_DIR/bin/cli.js" build --target cloudflare --policy policy/security.yml --out-dir dist --allow-waf-approximation
+   ls -lh dist/edge/cloudflare/index.ts
+   cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
+   git status --porcelain  # Must be empty
    ```
-   - **Expected:** Exit 0. `dist/edge/cloudflare/index.ts` created.
+   - **Expected:** Exit 0. `dist/edge/cloudflare/index.ts` created in temporary directory. Working tree clean.
+   - **Note:** `--allow-waf-approximation` required because balanced profile includes AWS managed rules.
 
 3. **Verify TypeScript syntax:**
    ```bash
    cd "$VERIFY_DIR"
-   node bin/cli.js build --target cloudflare --policy policy/base.yml --out-dir dist
+   node bin/cli.js build --target cloudflare --policy policy/base.yml --out-dir dist --allow-waf-approximation
    npx --yes typescript@latest tsc --noEmit dist/edge/cloudflare/index.ts --lib esnext --module esnext --target esnext --skipLibCheck
    ```
    - **Expected:** TypeScript compiler exits 0. No syntax errors.
@@ -57,7 +62,7 @@ From CLI help:
 4. **Check for security controls in generated code:**
    ```bash
    cd "$VERIFY_DIR"
-   node bin/cli.js build --target cloudflare --policy policy/base.yml --out-dir dist
+   node bin/cli.js build --target cloudflare --policy policy/base.yml --out-dir dist --allow-waf-approximation
    grep -q "X-Frame-Options" dist/edge/cloudflare/index.ts && echo "PASS: X-Frame-Options present" || echo "FAIL: Security header missing"
    grep -q "Content-Security-Policy" dist/edge/cloudflare/index.ts && echo "PASS: CSP present" || echo "WARN: CSP may be optional"
    ```
@@ -66,9 +71,10 @@ From CLI help:
 5. **Compile Cloudflare WAF ruleset:**
    ```bash
    cd "$VERIFY_DIR"
-   node scripts/compile-cloudflare-waf.js --policy policy/base.yml --out-dir dist --fail-on-waf-approximation
+   node scripts/compile-cloudflare-waf.js --policy policy/base.yml --out-dir dist --allow-waf-approximation
    ```
-   - **Expected:** Exit 0. WAF ruleset JSON generated in `dist/waf/` or similar.
+   - **Expected:** Exit 0 with warnings. Terraform JSON generated in `dist/infra/`.
+   - **Note:** `--allow-waf-approximation` required for base.yml (uses AWS managed rules). Default `--fail-on-waf-approximation` causes exit 1.
 
 **Evidence to capture:**
 - Exit code and stderr from `build` command

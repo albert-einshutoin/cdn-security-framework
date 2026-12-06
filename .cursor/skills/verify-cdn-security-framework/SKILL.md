@@ -88,36 +88,49 @@ Expected: Exit 0. No TypeScript errors.
 
 ```bash
 cd "$VERIFY_DIR"
-rm -rf /tmp/csf-verify-init && mkdir -p /tmp/csf-verify-init && cd /tmp/csf-verify-init
+TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
 node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --profile balanced
+# Verify files created
+ls -la policy/security.yml policy/profiles/balanced.yml wrangler.toml
+cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
 ```
 
-Expected: Exit 0. Files `policy/security.yml` and `policy/profiles/balanced.yml` are created (plus `wrangler.toml` for Cloudflare). The YAML is valid.
+Expected: Exit 0. Files `policy/security.yml` and `policy/profiles/balanced.yml` are created in the temporary directory (plus `wrangler.toml` for Cloudflare). The YAML is valid. Working tree remains clean.
 
 ### CLI build: Cloudflare target
 
 ```bash
-cd "$VERIFY_DIR/examples/cloudflare"
-rm -rf dist/ policy/
+cd "$VERIFY_DIR"
+TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
 node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --profile balanced
-node "$VERIFY_DIR/bin/cli.js" build --target cloudflare --policy policy/security.yml --out-dir dist
+node "$VERIFY_DIR/bin/cli.js" build --target cloudflare --policy policy/security.yml --out-dir dist --allow-waf-approximation
+# Verify generated file
+ls -lh dist/edge/cloudflare/index.ts
+cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
 ```
 
-Expected: Exit 0. Generated file `dist/edge/cloudflare/index.ts` exists. It's valid TypeScript that exports a Cloudflare Workers `fetch` handler.
+Expected: Exit 0. Generated file `dist/edge/cloudflare/index.ts` exists in the temporary directory. It's valid TypeScript that exports a Cloudflare Workers `fetch` handler. Working tree remains clean.
+
+**Note:** `--allow-waf-approximation` is required when the policy uses AWS-specific managed rules (e.g., `AWSManagedRulesKnownBadInputsRuleSet`) that have no exact Cloudflare equivalent. Without this flag, build exits 1 with WAF parity errors (fail-closed by design).
 
 ### CLI build: AWS CloudFront target
 
 ```bash
-cd "$VERIFY_DIR/examples/aws-cloudfront"
-rm -rf dist/ policy/
+cd "$VERIFY_DIR"
+TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
 node "$VERIFY_DIR/bin/cli.js" init --platform aws --profile balanced
 node "$VERIFY_DIR/bin/cli.js" build --target aws --policy policy/security.yml --out-dir dist
+# Verify generated files
+ls -lh dist/edge/viewer-request.js dist/edge/viewer-response.js dist/edge/origin-request.js
+cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
 ```
 
-Expected: Exit 0. Generated files:
+Expected: Exit 0. Generated files in the temporary directory:
 - `dist/edge/viewer-request.js` (CloudFront Functions format)
 - `dist/edge/viewer-response.js`
 - `dist/edge/origin-request.js` (Lambda@Edge format)
+
+Working tree remains clean.
 
 ### Policy lint
 
@@ -178,13 +191,19 @@ Expected: Exit 0. All environment checks pass. No missing deps, no version misma
 
 ```bash
 cd "$VERIFY_DIR"
-export CDN_SECURITY_TS_READY=1
-npm run test:ci:rest
+npm run test:ci
 ```
 
-Expected: Exit 0 if npm audit passes. All component tests pass: boundary checks, docs sync, policy lint, build, drift, determinism, security baseline, package smoke, coverage ≥80%.
+Expected: Exit 0 when **all three components pass**:
+1. `npm audit --audit-level=high` (no high/critical vulnerabilities)
+2. `npm run build:ts` (TypeScript compilation)
+3. `npm run test:ci:rest` (all component tests)
+
+Component tests include: boundary checks, docs sync, policy lint, build, drift, determinism, security baseline, package smoke, coverage ≥80%.
 
 **Note:** test:vitest has 32 expected failures in `test/contract/auth-cache-regression.test.ts` (bounded auth/cache model regression gate, opt-in feature). Vitest still exits 0 when overall pass rate is acceptable.
+
+If npm audit fails (vulnerabilities in dependencies), `test:ci` exits non-zero before running component tests. See PR #1166 for audit vulnerability fixes.
 
 ### Cloudflare HTTP E2E
 
@@ -311,11 +330,23 @@ After verification:
 ```bash
 cd "$VERIFY_DIR"
 rm -rf dist/ reports/ doctor-report.json coverage/
-rm -rf examples/*/dist/ examples/*/policy/
+# Clean up temporary directories created during verification
+# (init/build outputs are already in /tmp and will be auto-cleaned)
 # Preserve evidence:
 # mkdir -p verify-results-$(date +%s)
 # mv *.log verify-results-$(date +%s)/
 ```
+
+**Working tree cleanliness:**
+
+Before and after each feature verification, run:
+
+```bash
+cd "$VERIFY_DIR"
+git status --porcelain
+```
+
+Expected: Empty output. All `init` and `build` commands output to temporary directories (created with `mktemp -d`) outside `$VERIFY_DIR`. The working tree must remain clean.
 
 Never remove:
 - `node_modules/` (reused across features)

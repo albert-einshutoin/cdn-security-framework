@@ -38,14 +38,17 @@ From CLI help:
      - `dist/edge/origin-request.js` (Lambda@Edge format)
    - **Verification:** All files exist. Each file size > 500 bytes.
 
-2. **Compile from examples/aws-cloudfront:**
+2. **Compile from examples/aws-cloudfront (using temporary directory):**
    ```bash
-   cd "$VERIFY_DIR/examples/aws-cloudfront"
-   rm -rf dist/ policy/
+   cd "$VERIFY_DIR"
+   TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
    node "$VERIFY_DIR/bin/cli.js" init --platform aws --profile balanced
    node "$VERIFY_DIR/bin/cli.js" build --target aws --policy policy/security.yml --out-dir dist
+   ls -lh dist/edge/
+   cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
+   git status --porcelain  # Must be empty
    ```
-   - **Expected:** Exit 0. All edge files created in `dist/edge/`.
+   - **Expected:** Exit 0. All edge files created in temporary directory. Working tree clean.
 
 3. **Verify JavaScript syntax:**
    ```bash

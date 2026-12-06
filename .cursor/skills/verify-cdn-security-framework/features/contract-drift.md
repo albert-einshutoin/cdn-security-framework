@@ -51,7 +51,7 @@ From AGENTS.md:
 3. **Intentionally introduce drift:**
    ```bash
    cd "$VERIFY_DIR"
-   rm -rf /tmp/csf-verify-drift && mkdir -p /tmp/csf-verify-drift && cd /tmp/csf-verify-drift
+   TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
    # Create a policy that allows only GET
    cat > policy.yml <<'EOF'
    version: 2
@@ -72,8 +72,10 @@ From AGENTS.md:
    EOF
    # Check drift
    node "$VERIFY_DIR/bin/cli.js" contract --openapi openapi.yml --policy policy.yml 2>&1 | grep -q "drift" && echo "PASS: Drift detected" || echo "FAIL: Drift not detected"
+   cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
+   git status --porcelain  # Must be empty
    ```
-   - **Expected:** Drift command exits non-zero and reports POST method is in OpenAPI but not allowed by policy.
+   - **Expected:** Drift command exits non-zero and reports POST method is in OpenAPI but not allowed by policy. Working tree clean.
 
 **Evidence to capture:**
 - Exit code from `npm run test:drift`

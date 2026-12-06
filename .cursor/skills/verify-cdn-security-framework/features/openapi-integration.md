@@ -53,13 +53,13 @@ From examples:
 3. **Check contract drift:**
    ```bash
    cd "$VERIFY_DIR"
-   # Create a minimal policy
-   rm -rf /tmp/csf-verify-openapi && mkdir -p /tmp/csf-verify-openapi && cd /tmp/csf-verify-openapi
+   TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
    node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --profile balanced
-   # Compare with OpenAPI spec
    node "$VERIFY_DIR/bin/cli.js" contract --openapi "$VERIFY_DIR/examples/openapi/openapi.yaml" --policy policy/security.yml
+   cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
+   git status --porcelain  # Must be empty
    ```
-   - **Expected:** Exit code indicates drift (0 = no drift, non-zero = drift detected). JSON or SARIF output describes mismatches.
+   - **Expected:** Exit code indicates drift (0 = no drift, non-zero = drift detected). JSON or SARIF output describes mismatches. Working tree clean.
 
 4. **Run contract drift test suite:**
    ```bash
