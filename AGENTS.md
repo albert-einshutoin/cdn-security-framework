@@ -20,38 +20,62 @@ The opt-in model gate requires Git with `--no-lazy-fetch` support and a committe
 
 # Development loop rules
 
-Approved by the owner 2026-12-06.
+Approved by the owner 2026-12-06; revised 2026-12-07.
 
 ## Roles
 
 - **Writer:** makes the change.
 - **Verifier:** must be a different agent from the writer. Runs the repo's verification skill the way a user would against the current head and reports `PASS`, `PASS+NOTES`, or `FAIL`. Never changes code.
-- **Skeptic:** only for high-blast-radius changes, such as security, authentication, or other changes that hurt when broken. Reports only real bugs or regressions.
+- **Skeptic:** only for high-blast-radius changes, such as security, authentication, or other changes that hurt when broken. Reports only real bugs or regressions. A finding counts only if re-running a command reproduces the failure. Keep rejected findings with the reason. "No findings" is a valid result.
 
-No verification skill exists in this repo yet; when one is added, record its path here and agents must read it as a file, not call it by skill name.
+## Verification skill
+
+No verification skill exists on `main` yet. Draft PR #1167 proposes one under `.cursor/skills/verify-cdn-security-framework/`; its path is recorded here once #1167 merges. Agents read it as a file, not by skill name.
+
+## pstack
+
+pstack (Lauren Tan, MIT) is not vendored here; use the pstack copy kept with the dev-loop rules outside this repo. Agents read its files directly, even when they cannot call a skill by name:
+
+- `skills/poteto-mode/SKILL.md` and its `playbooks/` (feature, bug-fix, investigation, shipping, babysit)
+- `skills/poteto-mode/worker.md` for writing PRs
+- `skills/create-verification-skill/` and `skills/maintain-verification-skill/`
+- `skills/interrogate/` for the skeptic
+
+Where these rules and pstack differ, these rules win: stop at draft, never auto-merge because time has passed, and ask a human about merge condition 4.
 
 ## Briefing an agent
 
-Write the brief in English with five points: goal / done means (a condition that yields pass or fail) / show me (evidence wanted) / known (links, what was tried) / constraints. Do not list skill names or step-by-step procedures.
+Write the brief in English with five points: goal / done means (a condition that yields pass or fail) / show me (evidence wanted) / known (symptoms, repro, logs, links, what was tried) / constraints.
 
+- Do not put a cause hypothesis in "known" at first; it narrows the search.
+- Do not list skill names or steps. Name them only to override a default or to fix the shape of the evidence.
 - If the cause is unknown, say "investigate without changing code".
 - For bugs, say "reproduce first, then fix, then verify". If it cannot be reproduced, do not fix it.
 
 ## Pull requests
 
 - Title: `type(scope): subject`.
-- Body: at most 40 lines, with the sections Why / What changed / Scope / Impact / Verification, in that order.
-- Verification records the commands run with results, the verifier's verdict, and the head SHA it applies to.
+- Body: at most 40 lines, with the sections Why / What changed / Scope / Tradeoffs / Blast Radius / Verification, in that order.
+- Verification records the commands run with results, the verifier's verdict, and the head SHA it applies to. Put long logs in a file or comment and link them; do not paste them into the body.
+
+## Retry limits
+
+- After `FAIL`, the writer fixes and the verifier re-checks the new head.
+- Block only on problems a run can show, not on problems already present on the base.
+- Rerun a flaky check once, on a fresh build.
+- If a fix based on the same premise fails the same gate twice, write the premise down and re-check it.
+- If main forces a 3rd rebase, stop and report.
+- Never loosen a gate, even when stopped.
 
 ## Merge conditions
 
 All of these must hold:
 
-1. The verifier gave `PASS` on the current head; green CI alone is not enough.
+1. The verifier gave `PASS` or `PASS+NOTES` on the current head; keep the NOTES in the PR. Green CI alone is not enough.
 2. All CI checks are green.
 3. No review findings are unresolved.
 4. The change is not a breaking change, a major dependency update, release work, or a security-configuration change (including audit exceptions).
-5. After any rebase or added commit, `git patch-id` confirms the diff is the same one that was verified.
+5. Right before merge, bring in main; if it affects the PR, rebase and wait for CI. After any rebase or added commit, confirm with `git patch-id` that the diff matches what was verified.
 6. After merging, read back `state=merged` and `base=main`.
 
 If all hold: squash merge pinned to the verified head SHA, with the owner's explicit approval for each merge. If any is missing: keep the PR draft, report what is missing, and ask the owner. Never auto-merge because time has passed.
