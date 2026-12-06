@@ -41,11 +41,11 @@ From examples:
    cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
    git status --porcelain  # Must be empty
    ```
-   - **Expected:** Exit 0. Files created in temporary directory:
-     - `policy/security.yml` 
-     - `policy/profiles/balanced.yml`
-     - `wrangler.toml` (Cloudflare platform specific)
-   - **Verification:** Policy schema version 2, working tree clean
+  - **Expected:** Exit 0. Files created in temporary directory:
+    - `policy/security.yml`
+    - `policy/profiles/balanced.yml`
+    - `wrangler.toml` (Cloudflare platform specific)
+  - **Verification:** Policy schema version 2, working tree clean
 
 2. **Init with strict profile:**
    ```bash
