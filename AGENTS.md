@@ -17,3 +17,41 @@ TypeScript under `src/` is authoritative; do not edit generated JavaScript.
 Single-pack commands require the fixed `CSF_SOURCE`, `GITHUB_RUN_ID`, and `GITHUB_RUN_ATTEMPT`. Consumers and aggregate also require the producer's `CSF_TGZ_SHA256`. The aggregate requires successful producer/consumer job states. See the EN/JA Node support sections for evidence and offline preparation. Existing parent approval and safety rules continue to apply.
 
 The opt-in model gate requires Git with `--no-lazy-fetch` support and a committed bundle v1 containing both explicit model v2 providers. Missing promisor objects fail without fetching. Git/model work shares a 2-second budget; model evaluation uses a bounded Worker and resource exhaustion is Error 2. This does not change existing CI or public CLI exit contracts.
+
+# Development loop rules
+
+Approved by the owner 2026-12-06.
+
+## Roles
+
+- **Writer:** makes the change.
+- **Verifier:** must be a different agent from the writer. Runs the repo's verification skill the way a user would against the current head and reports `PASS`, `PASS+NOTES`, or `FAIL`. Never changes code.
+- **Skeptic:** only for high-blast-radius changes, such as security, authentication, or other changes that hurt when broken. Reports only real bugs or regressions.
+
+No verification skill exists in this repo yet; when one is added, record its path here and agents must read it as a file, not call it by skill name.
+
+## Briefing an agent
+
+Write the brief in English with five points: goal / done means (a condition that yields pass or fail) / show me (evidence wanted) / known (links, what was tried) / constraints. Do not list skill names or step-by-step procedures.
+
+- If the cause is unknown, say "investigate without changing code".
+- For bugs, say "reproduce first, then fix, then verify". If it cannot be reproduced, do not fix it.
+
+## Pull requests
+
+- Title: `type(scope): subject`.
+- Body: at most 40 lines, with the sections Why / What changed / Scope / Impact / Verification, in that order.
+- Verification records the commands run with results, the verifier's verdict, and the head SHA it applies to.
+
+## Merge conditions
+
+All of these must hold:
+
+1. The verifier gave `PASS` on the current head; green CI alone is not enough.
+2. All CI checks are green.
+3. No review findings are unresolved.
+4. The change is not a breaking change, a major dependency update, release work, or a security-configuration change (including audit exceptions).
+5. After any rebase or added commit, `git patch-id` confirms the diff is the same one that was verified.
+6. After merging, read back `state=merged` and `base=main`.
+
+If all hold: squash merge pinned to the verified head SHA, with the owner's explicit approval for each merge. If any is missing: keep the PR draft, report what is missing, and ask the owner. Never auto-merge because time has passed.
