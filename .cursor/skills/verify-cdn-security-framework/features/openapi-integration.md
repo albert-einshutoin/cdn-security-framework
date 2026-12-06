@@ -32,21 +32,22 @@ From examples:
 1. **Inspect OpenAPI spec:**
    ```bash
    cd "$VERIFY_DIR/examples/openapi"
-   node "$VERIFY_DIR/bin/cli.js" openapi inspect openapi.yaml
+   node "$VERIFY_DIR/bin/cli.js" openapi inspect --input openapi.yaml
    ```
-   - **Expected:** Exit 0. JSON output on stdout describing:
-     - Endpoints (paths)
-     - HTTP methods
-     - Authentication schemes (if any)
-     - Policy candidates (suggested rules)
-   - **Verification:** `node "$VERIFY_DIR/bin/cli.js" openapi inspect openapi.yaml | jq '.endpoints | length'` returns a number > 0
+   - **Expected:** Exit 0. Text output on stdout describing:
+     - OpenAPI version
+     - Operations count
+     - Exposure breakdown (public/authenticated/privileged)
+     - Capabilities (routes/parameters/requestBodies/authentication)
+     - Routes list with methods and exposure
+   - **Verification:** `node "$VERIFY_DIR/bin/cli.js" openapi inspect --input openapi.yaml | grep -q "Operations:" && echo "PASS"`
 
 2. **Generate policy candidate from OpenAPI:**
    ```bash
    cd "$VERIFY_DIR/examples/openapi"
-   node "$VERIFY_DIR/bin/cli.js" openapi inspect openapi.yaml --output candidate-policy.yml
+   node "$VERIFY_DIR/bin/cli.js" openapi generate-policy --input openapi.yaml --out candidate-policy
    ```
-   - **Expected:** Exit 0 (or specific exit code for "review-only"). File `candidate-policy.yml` created with suggested policy rules.
+   - **Expected:** Exit 0 (or specific exit code for "review-only"). Files created with suggested policy rules.
    - **Note:** Policy candidates are **review-only**. They are never auto-applied. User must manually merge into their policy.
 
 3. **Check contract drift:**
@@ -54,9 +55,9 @@ From examples:
    cd "$VERIFY_DIR"
    # Create a minimal policy
    rm -rf /tmp/csf-verify-openapi && mkdir -p /tmp/csf-verify-openapi && cd /tmp/csf-verify-openapi
-   node "$VERIFY_DIR/bin/cli.js" init --non-interactive --profile balanced --yes
+   node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --profile balanced
    # Compare with OpenAPI spec
-   node "$VERIFY_DIR/bin/cli.js" contract drift --openapi "$VERIFY_DIR/examples/openapi/openapi.yaml" --policy policy/security.yml
+   node "$VERIFY_DIR/bin/cli.js" contract --openapi "$VERIFY_DIR/examples/openapi/openapi.yaml" --policy policy/security.yml
    ```
    - **Expected:** Exit code indicates drift (0 = no drift, non-zero = drift detected). JSON or SARIF output describes mismatches.
 

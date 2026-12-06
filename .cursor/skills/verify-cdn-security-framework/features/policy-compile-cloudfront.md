@@ -30,28 +30,27 @@ From CLI help:
 1. **Compile CloudFront code from base.yml:**
    ```bash
    cd "$VERIFY_DIR"
-   node bin/cli.js build --target aws-cloudfront --policy policy/base.yml --out-dir dist
+   node bin/cli.js build --target aws --policy policy/base.yml --out-dir dist
    ```
    - **Expected:** Exit 0. Generated files:
      - `dist/edge/viewer-request.js` (CloudFront Functions format)
      - `dist/edge/viewer-response.js`
-     - `dist/edge/origin-request.js` (Lambda@Edge format, if configured)
-     - `dist/edge/origin-response.js`
+     - `dist/edge/origin-request.js` (Lambda@Edge format)
    - **Verification:** All files exist. Each file size > 500 bytes.
 
 2. **Compile from examples/aws-cloudfront:**
    ```bash
    cd "$VERIFY_DIR/examples/aws-cloudfront"
    rm -rf dist/ policy/
-   node "$VERIFY_DIR/bin/cli.js" init --non-interactive --profile balanced --yes
-   node "$VERIFY_DIR/bin/cli.js" build --target aws-cloudfront --policy policy/security.yml --out-dir dist
+   node "$VERIFY_DIR/bin/cli.js" init --platform aws --profile balanced
+   node "$VERIFY_DIR/bin/cli.js" build --target aws --policy policy/security.yml --out-dir dist
    ```
    - **Expected:** Exit 0. All edge files created in `dist/edge/`.
 
 3. **Verify JavaScript syntax:**
    ```bash
    cd "$VERIFY_DIR"
-   node bin/cli.js build --target aws-cloudfront --policy policy/base.yml --out-dir dist
+   node bin/cli.js build --target aws --policy policy/base.yml --out-dir dist
    node --check dist/edge/viewer-request.js
    node --check dist/edge/viewer-response.js
    ```
@@ -60,7 +59,7 @@ From CLI help:
 4. **Check CloudFront Functions constraints:**
    ```bash
    cd "$VERIFY_DIR"
-   node bin/cli.js build --target aws-cloudfront --policy policy/base.yml --out-dir dist
+   node bin/cli.js build --target aws --policy policy/base.yml --out-dir dist
    # CloudFront Functions must use `function handler(event)` signature
    grep -q "function handler(event)" dist/edge/viewer-request.js && echo "PASS: CloudFront handler signature" || echo "FAIL: Wrong signature"
    # CloudFront Functions cannot use async/await (they're synchronous)
@@ -71,7 +70,7 @@ From CLI help:
 5. **Check for security controls:**
    ```bash
    cd "$VERIFY_DIR"
-   node bin/cli.js build --target aws-cloudfront --policy policy/base.yml --out-dir dist
+   node bin/cli.js build --target aws --policy policy/base.yml --out-dir dist
    grep -q "X-Frame-Options" dist/edge/viewer-response.js && echo "PASS: Security header" || echo "WARN: May be in request handler"
    ```
    - **Expected:** Security headers are set in response handler.

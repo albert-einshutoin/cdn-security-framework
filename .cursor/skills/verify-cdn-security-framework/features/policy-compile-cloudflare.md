@@ -40,8 +40,8 @@ From CLI help:
 2. **Compile from examples/cloudflare:**
    ```bash
    cd "$VERIFY_DIR/examples/cloudflare"
-   rm -rf dist/ policy/
-   node "$VERIFY_DIR/bin/cli.js" init --non-interactive --profile balanced --yes
+   rm -rf dist/ policy/ wrangler.toml
+   node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --profile balanced
    node "$VERIFY_DIR/bin/cli.js" build --target cloudflare --policy policy/security.yml --out-dir dist
    ```
    - **Expected:** Exit 0. `dist/edge/cloudflare/index.ts` created.

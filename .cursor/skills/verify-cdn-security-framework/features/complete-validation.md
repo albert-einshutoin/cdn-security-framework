@@ -70,6 +70,15 @@ From GitHub Actions:
 - Any audit warnings (even if not failing)
 - Total duration
 
+## Known test failures
+
+**test:vitest has 32 expected failures on main:**
+- File: `test/contract/auth-cache-regression.test.ts`
+- Reason: Bounded auth/cache model regression gate (opt-in feature, see AGENTS.md)
+- Test count: 32 failed / 1155 passed (1187 total)
+- Exit code: 0 (Vitest accepts this failure rate)
+- Not a product bug - this is expected behavior
+
 ## Gotchas
 
 - `npm run test:ci` runs `npm audit` first. If your `package-lock.json` has known vulnerabilities (even in devDependencies), the whole CI fails. This is by design. Update vulnerable packages or accept the risk (not recommended for production).

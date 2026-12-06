@@ -44,7 +44,7 @@ From AGENTS.md:
 2. **Check drift between specific OpenAPI and policy:**
    ```bash
    cd "$VERIFY_DIR"
-   node bin/cli.js contract drift --openapi examples/openapi/openapi.yaml --policy policy/base.yml
+   node bin/cli.js contract --openapi examples/openapi/openapi.yaml --policy policy/base.yml
    ```
    - **Expected:** Exit code 0 = no drift, non-zero = drift found. JSON output describes mismatches.
 
@@ -71,7 +71,7 @@ From AGENTS.md:
        post: {}
    EOF
    # Check drift
-   node "$VERIFY_DIR/bin/cli.js" contract drift --openapi openapi.yml --policy policy.yml 2>&1 | grep -q "drift" && echo "PASS: Drift detected" || echo "FAIL: Drift not detected"
+   node "$VERIFY_DIR/bin/cli.js" contract --openapi openapi.yml --policy policy.yml 2>&1 | grep -q "drift" && echo "PASS: Drift detected" || echo "FAIL: Drift not detected"
    ```
    - **Expected:** Drift command exits non-zero and reports POST method is in OpenAPI but not allowed by policy.
 
