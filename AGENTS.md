@@ -30,6 +30,8 @@ Approved by the owner 2026-12-06; revised 2026-12-07.
 
 ## Verification skill
 
+A repo's verification skill lives inside the repository. Agents read it as files, because a skill may not be callable by name.
+
 No verification skill exists on `main` yet. Draft PR #1167 proposes one under `.cursor/skills/verify-cdn-security-framework/`; its path is recorded here once #1167 merges. Agents read it as a file, not by skill name.
 
 ## pstack
