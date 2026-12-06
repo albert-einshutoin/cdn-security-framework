@@ -63,10 +63,10 @@ From CLI help:
    ```bash
    cd "$VERIFY_DIR"
    node bin/cli.js build --target cloudflare --policy policy/base.yml --out-dir dist --allow-waf-approximation
-   grep -q "X-Frame-Options" dist/edge/cloudflare/index.ts && echo "PASS: X-Frame-Options present" || echo "FAIL: Security header missing"
+   grep -q "X-Content-Type-Options" dist/edge/cloudflare/index.ts && echo "PASS: X-Content-Type-Options present" || echo "FAIL: Security header missing"
    grep -q "Content-Security-Policy" dist/edge/cloudflare/index.ts && echo "PASS: CSP present" || echo "WARN: CSP may be optional"
    ```
-   - **Expected:** At least `X-Frame-Options` is present. CSP presence depends on policy config.
+   - **Expected:** `X-Content-Type-Options` header is present (from `policy/base.yml` → `response_headers.x_content_type_options`). CSP presence depends on policy config.
 
 5. **Compile Cloudflare WAF ruleset:**
    ```bash
