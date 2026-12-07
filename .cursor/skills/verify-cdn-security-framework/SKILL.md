@@ -93,12 +93,12 @@ rm -rf "$VERIFY_DIR"
 git status --porcelain     # expect no output
 ```
 
-The scripts never write inside the repository. The npm suites write only gitignored paths (`bin/*.js`, `lib/`, `dist/`, `coverage/`, `reports/` and other build output). No processes stay running.
+Feature outputs go under `$VERIFY_DIR`. `npm run build:ts`, `npm run build` and the npm suites write only gitignored paths (`bin/*.js`, `lib/`, `dist/`, `coverage/`, `reports/` and other build output). No processes stay running.
 
 ## Helpers
 
 - `scripts/lib/harness.sh` handles `VERIFY_DIR` and repo-root checks, `feature_dir`, `run` (captures exit code, stdout, stderr), `result`, `absorb` (counts PASS/FAIL lines from a child, so a crash counts as FAIL), `porcelain_clean` and `summary`.
-- `scripts/lib/edge-probe.mjs` runs generated AWS or Cloudflare edge code against synthetic requests.
+- `scripts/lib/edge-probe.sh` runs generated AWS or Cloudflare edge code against synthetic requests.
 - `scripts/verify-*.sh` is one script per feature.
 
 ## Feature map

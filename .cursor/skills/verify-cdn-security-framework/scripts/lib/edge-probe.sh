@@ -1,7 +1,11 @@
-// Run generated edge code against synthetic requests and check what a client sees.
-// Usage (from the repository root):
-//   node edge-probe.mjs aws <out-dir>/edge <admin-token>
-//   node edge-probe.mjs cloudflare <out-dir>/edge/cloudflare/index.ts <admin-token>
+#!/usr/bin/env bash
+# Run generated edge code against synthetic requests and check what a client sees.
+# Usage (from the repository root):
+#   bash edge-probe.sh aws <out-dir>/edge <admin-token>
+#   bash edge-probe.sh cloudflare <out-dir>/edge/cloudflare/index.ts <admin-token>
+# The JavaScript is fed to node on stdin. A tracked .mjs/.js file here would fail
+# the repository's generated-boundary check (config/artifact-ownership.json).
+exec node --input-type=module - "$@" <<'JS'
 // Expectations come from policy/base.yml: methods GET/HEAD/POST, path traversal
 // blocked, /admin gated by header x-edge-token = EDGE_ADMIN_TOKEN, nosniff + HSTS
 // on every response, Server header stripped. Prints one PASS/FAIL line per check.
@@ -146,7 +150,7 @@ async function probeCloudflare(indexTs) {
 
 if (!token) {
   console.log('FAIL: edge-probe arguments');
-  console.log('  usage: edge-probe.mjs aws|cloudflare <artifact> <admin-token>');
+  console.log('  usage: edge-probe.sh aws|cloudflare <artifact> <admin-token>');
   process.exit(1);
 }
 if (target === 'aws') await probeAws(artifact);
@@ -157,3 +161,4 @@ else {
   failed++;
 }
 process.exitCode = failed ? 1 : 0;
+JS

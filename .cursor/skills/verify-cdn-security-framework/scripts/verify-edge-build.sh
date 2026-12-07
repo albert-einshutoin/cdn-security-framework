@@ -6,7 +6,7 @@
 . "$(dirname "$0")/lib/harness.sh"
 : "${EDGE_ADMIN_TOKEN:?EDGE_ADMIN_TOKEN is not set (see SKILL.md)}"
 feature_dir edge-build
-PROBE="$HARNESS_LIB/edge-probe.mjs"
+PROBE="$HARNESS_LIB/edge-probe.sh"
 
 json_ok() { node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$1" 2>/dev/null; }
 
@@ -22,7 +22,7 @@ else
   json_ok "$A/infra/waf-rules.tf.json" || why="$why infra/waf-rules.tf.json missing or not JSON"
 fi
 result "build --target aws writes 3 parseable edge scripts and infra/waf-rules.tf.json" "$why"
-absorb node "$PROBE" aws "$A/edge" "$EDGE_ADMIN_TOKEN"
+absorb bash "$PROBE" aws "$A/edge" "$EDGE_ADMIN_TOKEN"
 
 # Cloudflare: Worker + WAF Terraform JSON
 C="$WORK/cloudflare"
@@ -34,7 +34,7 @@ else
   json_ok "$C/infra/cloudflare-waf.tf.json" || why="$why infra/cloudflare-waf.tf.json missing or not JSON"
 fi
 result "build --target cloudflare (base.yml, no flag) writes index.ts and infra/cloudflare-waf.tf.json" "$why"
-absorb node "$PROBE" cloudflare "$C/edge/cloudflare/index.ts" "$EDGE_ADMIN_TOKEN"
+absorb bash "$PROBE" cloudflare "$C/edge/cloudflare/index.ts" "$EDGE_ADMIN_TOKEN"
 
 # WAF parity: the balanced profile relies on approximate Cloudflare mappings.
 run parity-closed node "$CLI" build --target cloudflare --policy policy/profiles/balanced.yml --out-dir "$WORK/balanced-closed"
