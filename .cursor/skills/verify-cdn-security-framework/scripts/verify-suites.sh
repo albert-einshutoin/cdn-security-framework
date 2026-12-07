@@ -33,9 +33,11 @@ for s in "${SUITES[@]}"; do
   code=$?
   secs=$(( $(date +%s) - start ))
   why=""
-  if [ "$code" -ne 0 ] && grep -q 'audit endpoint returned an error' "$log"; then
-    # test:ci starts with `npm audit`, which needs the npm registry. Still a FAIL.
-    why="npm audit could not reach the npm registry; test:ci needs registry access ($(grep -m1 -o 'audit request to .*' "$log" | cut -c1-200))"
+  # test:ci (npm audit) and test:package (npm install of the packed tarball,
+  # also run by test:release-matrix) need the npm registry. Still a FAIL.
+  net=$(grep -m1 -oE 'audit request to .*|request to .* failed, reason: .*' "$log" | cut -c1-200)
+  if [ "$code" -ne 0 ] && [ -n "$net" ]; then
+    why="npm could not reach the npm registry; $s needs registry access ($net)"
   elif [ "$code" -ne 0 ]; then why="exit $code after ${secs}s: $(tail_of "$log")"
   elif ! porcelain_clean; then why="tree dirty: $(git status --porcelain | head -3 | tr '\n' ' ')"
   fi

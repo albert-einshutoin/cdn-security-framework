@@ -14,7 +14,7 @@ The framework is a build-time CLI. There is no service to keep running.
 **Prerequisites**
 
 - Node.js 20.17.0 or newer (`engines` in package.json), npm, git, bash
-- npm registry access for `npm ci` and for `npm run test:ci`, whose first step is `npm audit --audit-level=high`. Without the registry, `test:ci` fails with `npm error audit endpoint returned an error`. Every other check runs offline. `workerd`, `esbuild`, `typescript` and `js-yaml` come from `node_modules`.
+- npm registry access for `npm ci`, `npm run test:ci` and `npm run test:release-matrix`. `test:ci` starts with `npm audit --audit-level=high`, and both suites run `test:package`, which installs the packed tarball with `npm install`. Without the registry those two suites fail and `verify-suites.sh` says `npm could not reach the npm registry`. Every other check runs offline. `workerd`, `esbuild`, `typescript` and `js-yaml` come from `node_modules`.
 
 **Set up a run** (from the repository root):
 
