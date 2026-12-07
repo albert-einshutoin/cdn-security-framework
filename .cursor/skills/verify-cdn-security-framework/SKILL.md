@@ -14,7 +14,7 @@ The framework is a build-time CLI. There is no service to keep running.
 **Prerequisites**
 
 - Node.js 20.17.0 or newer (`engines` in package.json), npm, git, bash
-- No network access after `npm ci`. `workerd`, `esbuild`, `typescript` and `js-yaml` come from `node_modules`.
+- npm registry access for `npm ci` and for `npm run test:ci`, whose first step is `npm audit --audit-level=high`. Without the registry, `test:ci` fails with `npm error audit endpoint returned an error`. Every other check runs offline. `workerd`, `esbuild`, `typescript` and `js-yaml` come from `node_modules`.
 
 **Set up a run** (from the repository root):
 
@@ -27,7 +27,7 @@ export VERIFY_DIR="${VERIFY_DIR:-$(mktemp -d /tmp/csf-verify.XXXXXX)}"
 
 `policy/base.yml` gates `/admin`, `/docs` and `/swagger` with header `x-edge-token`, compared with `EDGE_ADMIN_TOKEN`. `build` and `doctor` fail when it is unset. CloudFront Functions cannot read env vars, so the value is baked into the generated `viewer-request.js`. The placeholder is the one CI uses (`.github/workflows/policy-lint.yml`). Never deploy it.
 
-`VERIFY_DIR` is a scratch directory outside the repository. Every script writes only to `$VERIFY_DIR/outputs/<feature>/` and empties that directory first.
+`VERIFY_DIR` is a scratch directory outside the repository. Each script puts its outputs in `$VERIFY_DIR/outputs/<feature>/` and empties that directory first. The npm scripts run by `verify-build.sh`, `verify-lint.sh` and `verify-suites.sh` also write gitignored build output inside the repository (listed under Cleanup).
 
 ## Doctor
 
@@ -93,7 +93,7 @@ rm -rf "$VERIFY_DIR"
 git status --porcelain     # expect no output
 ```
 
-Feature outputs go under `$VERIFY_DIR`. `npm run build:ts`, `npm run build` and the npm suites write only gitignored paths (`bin/*.js`, `lib/`, `dist/`, `coverage/`, `reports/` and other build output). No processes stay running.
+Cleanup removes only `$VERIFY_DIR`. The npm scripts leave gitignored build output in the repository. They rewrite the `tsc` output that `npm ci` already created (`bin/`, `lib/`, `scripts/*.js` and similar) and add `.tsbuildinfo`, `dist/` (its `dist/edge/viewer-request.js` has `EDGE_ADMIN_TOKEN` baked in), `coverage/` and `reports/`. All are gitignored, so `git status --porcelain` stays empty. To remove the added paths, run `git clean -fdX -- .tsbuildinfo dist coverage reports`. Keep `bin/` and `lib/`, since the CLI runs from them. No processes stay running.
 
 ## Helpers
 

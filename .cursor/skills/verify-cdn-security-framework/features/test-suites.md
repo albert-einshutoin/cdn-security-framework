@@ -47,7 +47,7 @@ None. On main `da409c9`, `npm run test:vitest` reported `Test Files 60 passed (6
 
 ## Gotchas
 
-- `test:ci` starts with `npm audit --audit-level=high`. A new high advisory in a dependency fails it before any test runs. The log shows the advisory.
+- `test:ci` starts with `npm audit --audit-level=high`, which needs the npm registry. A new high advisory fails it before any test runs, and the log shows the advisory. An unreachable registry also fails it (`npm error audit endpoint returned an error`). The script then FAILs `test:ci` with `npm audit could not reach the npm registry; test:ci needs registry access`. The other suites run offline.
 - Do not run suites or builds in the same checkout at the same time. Each rebuilds `bin/` and the others can see a missing `bin/cli.js`.
 - `test:runtime` reads `dist/edge/viewer-request.js` and sends `$EDGE_ADMIN_TOKEN` as `x-edge-token`. Without `dist/` it fails with `Could not read dist/edge/viewer-request.js. Run: npm run build`. After `npm run test:ci` in the same checkout, `dist/` holds `edge-container-test-token` and `test:runtime` reports `Total: 10 failed out of 76 tests` (401 on `/admin`, `/docs`, `/swagger`). The script rebuilds before each suite for this reason. Run `npm run build` first when you run `test:runtime` by hand.
 - Logs are in `$VERIFY_DIR/outputs/suites/<suite>.log` (`:` replaced by `_`).

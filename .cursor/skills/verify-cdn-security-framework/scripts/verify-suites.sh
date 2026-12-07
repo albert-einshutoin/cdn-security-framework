@@ -33,7 +33,10 @@ for s in "${SUITES[@]}"; do
   code=$?
   secs=$(( $(date +%s) - start ))
   why=""
-  if [ "$code" -ne 0 ]; then why="exit $code after ${secs}s: $(tail_of "$log")"
+  if [ "$code" -ne 0 ] && grep -q 'audit endpoint returned an error' "$log"; then
+    # test:ci starts with `npm audit`, which needs the npm registry. Still a FAIL.
+    why="npm audit could not reach the npm registry; test:ci needs registry access ($(grep -m1 -o 'audit request to .*' "$log" | cut -c1-200))"
+  elif [ "$code" -ne 0 ]; then why="exit $code after ${secs}s: $(tail_of "$log")"
   elif ! porcelain_clean; then why="tree dirty: $(git status --porcelain | head -3 | tr '\n' ' ')"
   fi
   result "npm run $s exits 0 and leaves the tree clean (${secs}s)" "$why"
