@@ -56,7 +56,7 @@ bash $S/verify-edge-build.sh;  echo "exit=$?"
 bash $S/verify-doctor.sh;      echo "exit=$?"
 bash $S/verify-openapi.sh;     echo "exit=$?"
 bash $S/verify-determinism.sh; echo "exit=$?"
-bash $S/verify-suites.sh;      echo "exit=$?"   # about 4 minutes; pass suite names for a subset
+bash $S/verify-suites.sh;      echo "exit=$?"   # about 6 minutes; pass suite names for a subset
 ```
 
 To keep evidence, tee each run: `bash $S/verify-edge-build.sh | tee "$VERIFY_DIR/evidence-edge-build.txt"`.
