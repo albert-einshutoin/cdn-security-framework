@@ -97,7 +97,7 @@ Cleanup removes only `$VERIFY_DIR`. A traced run on a fresh clone found these ot
 
 - `doctor` (the Doctor block and `verify-doctor.sh`) creates `dist/edge/` and `dist/infra/` when they are missing.
 - `verify-build.sh`, `verify-lint.sh` and every suite rewrite the `tsc` output that `npm ci` created (`bin/`, `lib/`, `scripts/` and the other compiled directories). `verify-build.sh` adds `.tsbuildinfo`.
-- `verify-suites.sh` writes `dist/` before each suite. Its `dist/edge/viewer-request.js` has `EDGE_ADMIN_TOKEN` baked in. `test:ci` and `test:release-matrix` add `coverage/` and `reports/`. `test:ci` and `test:vitest` add `node_modules/.vite/vitest/`.
+- `verify-suites.sh` writes `dist/` before each suite. Its `dist/edge/viewer-request.js` has `EDGE_ADMIN_TOKEN` baked in. `test:ci` adds `coverage/`. `test:ci`, `test:release-matrix`, `test:cloudflare-http-e2e` and `test:determinism` write JSON into `reports/`, and `test:vitest` creates it empty. `test:ci` and `test:vitest` add `node_modules/.vite/vitest/`.
 - The suites leave entries in the system temp directory, named `cdn-security-diff-*`, `cf-runtime-*`, `contract-*`, `doctor-unit-*`, `finding-exceptions-*`, `impact-*` and `*-policy-contract-diff-*.yml`. The repository's own tests create them and do not remove them, so they pile up across runs.
 - `verify-init.sh`, `verify-edge-build.sh`, `verify-openapi.sh` and `verify-determinism.sh` write only under `$VERIFY_DIR`.
 
