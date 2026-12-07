@@ -18,7 +18,7 @@ SUITES=(test:ci test:cloudflare-http-e2e test:unit test:runtime test:vitest test
 build_dist() {
   run build npm run build
   if [ "$CODE" -ne 0 ]; then echo "npm run build exit $CODE: $(tail_of "$ERR")"
-  elif ! grep -qF "$EDGE_ADMIN_TOKEN" "$REPO/dist/edge/viewer-request.js" 2>/dev/null; then
+  elif ! grep -qF -e "$EDGE_ADMIN_TOKEN" "$REPO/dist/edge/viewer-request.js" 2>/dev/null; then
     echo "dist/edge/viewer-request.js missing or without EDGE_ADMIN_TOKEN"
   fi
 }
