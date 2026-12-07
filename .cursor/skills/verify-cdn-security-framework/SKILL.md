@@ -21,25 +21,28 @@ The framework is a build-time CLI. There is no service to keep running.
 ```bash
 cd "$(git rev-parse --show-toplevel)"
 export VERIFY_DIR="${VERIFY_DIR:-$(mktemp -d /tmp/csf-verify.XXXXXX)}"
-export TMPDIR="$VERIFY_DIR/tmp"; mkdir -p "$TMPDIR"
+mkdir -p "$VERIFY_DIR/tmp"
 export EDGE_ADMIN_TOKEN="${EDGE_ADMIN_TOKEN:-ci-build-token-not-for-deploy}"
-npm ci                                  # first time only; also runs build:ts
+TMPDIR="$VERIFY_DIR/tmp" npm ci         # first time only; also runs build:ts
 ```
 
 `policy/base.yml` gates `/admin`, `/docs` and `/swagger` with header `x-edge-token`, compared with `EDGE_ADMIN_TOKEN`. `build` and `doctor` fail when it is unset. CloudFront Functions cannot read env vars, so the value is baked into the generated `viewer-request.js`. The placeholder is the one CI uses (`.github/workflows/policy-lint.yml`). Never deploy it.
 
-`VERIFY_DIR` is a scratch directory outside the repository. Each script puts its outputs in `$VERIFY_DIR/outputs/<feature>/` and empties that directory first. `TMPDIR` points inside `VERIFY_DIR`, so temp files from npm, Node and the repository's tests land there too. `scripts/lib/harness.sh` sets the same `TMPDIR` for every script, so the scripts stay confined even when this export is skipped. Keep the export for the Doctor block and `npm ci`, which run outside the scripts.
+`VERIFY_DIR` is a scratch directory outside the repository. Each script puts its outputs in `$VERIFY_DIR/outputs/<feature>/` and empties that directory first. Temp files from npm, Node and the repository's tests go to `$VERIFY_DIR/tmp`. `scripts/lib/harness.sh` sets `TMPDIR` there inside each script, and the `npm ci` line and the Doctor block set it for their own commands. Your shell's `TMPDIR` never changes, so it stays valid after Cleanup deletes `VERIFY_DIR`.
 
 ## Doctor
 
 Checks before a run. They change no tracked file. `doctor` creates `dist/edge/` and `dist/infra/` when they are missing, because its writability probe makes them and deletes only its probe file.
 
 ```bash
+(
+export TMPDIR="$VERIFY_DIR/tmp"                   # this subshell only
 node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>20||(a===20&&b>=17)?0:1)' && echo node-ok
 git rev-parse --show-toplevel                     # works in clones and worktrees
 [ -d node_modules ] && echo deps-ok
 node bin/cli.js --version                         # same as package.json "version"
 node bin/cli.js doctor --no-report | tail -1
+)
 ```
 
 Expected: `node-ok`, the repo path, `deps-ok`, the package version (for example `2.0.0-rc.0`), and `[doctor] all checks passed.` If `bin/cli.js` is missing, run `npm run build:ts`.
@@ -90,11 +93,11 @@ Report each feature as PASS (all checks pass) or FAIL (any FAIL line, with its r
 ## Cleanup
 
 ```bash
-rm -rf "$VERIFY_DIR"
+rm -rf "$VERIFY_DIR"; unset VERIFY_DIR
 git status --porcelain     # expect no output
 ```
 
-`rm -rf "$VERIFY_DIR"` also removes every temp write, because `TMPDIR` points inside it. The skill guarantees three things:
+`rm -rf "$VERIFY_DIR"` also removes the temp writes, because every step runs with `TMPDIR` inside it. Your shell's own `TMPDIR` was never changed, so nothing points at the deleted directory. The skill guarantees three things:
 
 - Tracked files stay unchanged, so `git status --porcelain` is empty after a run.
 - Other repository writes are gitignored. A traced run added `dist/` (its `dist/edge/viewer-request.js` has `EDGE_ADMIN_TOKEN` baked in), `coverage/`, `reports/`, `.tsbuildinfo` and `node_modules/.vite/`, and rewrites the `tsc` output that `npm ci` created. `doctor` creates `dist/edge/` and `dist/infra/` when they are missing.
