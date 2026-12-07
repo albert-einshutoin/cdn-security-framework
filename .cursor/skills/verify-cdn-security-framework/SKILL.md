@@ -1,362 +1,123 @@
 ---
 name: verify-cdn-security-framework
-description: "Verify CDN Security Framework behavior end-to-end: build, compile policies, run tests, and check security outputs. Use when validating changes to the CLI, policy compiler, edge runtime generators, or test harnesses."
+description: Verify the CDN Security Framework CLI end to end. Build it, scaffold and lint policies, compile AWS and Cloudflare edge code and run it against synthetic requests, run doctor, OpenAPI and contract drift, check determinism, and run the repo's npm test suites. Use when validating changes to the CLI, policy compiler, edge templates, or test harnesses.
 ---
 
 # Verify CDN Security Framework
 
-This skill drives the CDN Security Framework like a user does: install dependencies, build TypeScript, run the CLI on real policy examples, compile edge/WAF artifacts, execute test suites, and verify security outputs. Every command is runnable from the repo root.
-
-## Prerequisites
-
-Required before any verification:
-
-- Node.js ≥ 20.17.0 (engines field in package.json)
-- npm (Node's default package manager)
-- Git (for `git rev-parse`)
-- POSIX shell (`bash` or compatible)
-- Cloudflare `workerd` runtime (for Cloudflare E2E tests, installed via devDependencies)
-
-Environment variables:
-
-```bash
-export VERIFY_DIR="$(git rev-parse --show-toplevel)"
-export CSF_SOURCE="$(git -C "$VERIFY_DIR" rev-parse HEAD)"
-export GITHUB_RUN_ID="${GITHUB_RUN_ID:-local-$(date +%s)}"
-export GITHUB_RUN_ATTEMPT="${GITHUB_RUN_ATTEMPT:-1}"
-export EDGE_ADMIN_TOKEN="${EDGE_ADMIN_TOKEN:-ci-build-token-not-for-deploy}"
-```
-
-**EDGE_ADMIN_TOKEN** is required by `policy/base.yml` and must be set before any build, doctor, or test command. CI uses `ci-build-token-not-for-deploy` as a placeholder (see `.github/workflows/policy-lint.yml`). This token is baked into CloudFront Functions artifacts at build time (they cannot read env vars at runtime).
-
-The repo root is `$(git rev-parse --show-toplevel)`. Never hardcode `/workspace` or any absolute path outside repo-root-relative commands.
+This skill drives the CLI (`bin/cli.js`) and the repo's npm scripts the way a user does. Each feature has one script under `scripts/` that prints a `PASS:` or `FAIL:` line per check and ends with `SUMMARY: N pass, N fail, 0 skip`. The exit code is 0 when nothing failed and 1 otherwise. The product is the source of truth. When a script and the product disagree, investigate, and fix the script if the product behavior is intended.
 
 ## Launch
 
-No persistent service. The framework is a build-time CLI and policy compiler. Each feature verification:
+The framework is a build-time CLI. There is no service to keep running.
 
-1. Installs dependencies: `npm ci` (once per checkout)
-2. Builds TypeScript: `npm run build:ts` (or sets `CDN_SECURITY_TS_READY=1` after first build)
-3. Runs the CLI or test harness: `node bin/cli.js <subcommand>` or `npm run <script>`
+**Prerequisites**
 
-Ready state: `node bin/cli.js --version` exits 0 and prints a version string.
+- Node.js 20.17.0 or newer (`engines` in package.json), npm, git, bash
+- No network access after `npm ci`. `workerd`, `esbuild`, `typescript` and `js-yaml` come from `node_modules`.
 
-Teardown:
-- Remove generated artifacts: `rm -rf dist/ reports/ doctor-report.json coverage/`
-- Preserve test logs and evidence in `reports/` or `VERIFY_DIR/verify-results-$(date +%s)/`
+**Set up a run** (from the repository root):
+
+```bash
+cd "$(git rev-parse --show-toplevel)"
+npm ci                                  # first time only; also runs build:ts
+export EDGE_ADMIN_TOKEN="${EDGE_ADMIN_TOKEN:-ci-build-token-not-for-deploy}"
+export VERIFY_DIR="${VERIFY_DIR:-$(mktemp -d /tmp/csf-verify.XXXXXX)}"
+```
+
+`policy/base.yml` gates `/admin`, `/docs` and `/swagger` with header `x-edge-token`, compared with `EDGE_ADMIN_TOKEN`. `build` and `doctor` fail when it is unset. CloudFront Functions cannot read env vars, so the value is baked into the generated `viewer-request.js`. The placeholder is the one CI uses (`.github/workflows/policy-lint.yml`). Never deploy it.
+
+`VERIFY_DIR` is a scratch directory outside the repository. Every script writes only to `$VERIFY_DIR/outputs/<feature>/` and empties that directory first.
 
 ## Doctor
 
-Check the environment is ready:
+Read-only checks before a run:
 
 ```bash
-cd "$VERIFY_DIR"
-[ -f package.json ] || { echo "Not in repo root"; exit 1; }
-[ -d .git ] || { echo "Not a git repo"; exit 1; }
-node --version | grep -E '^v(2[0-9]|[3-9][0-9])\.' || { echo "Node < 20.17"; exit 1; }
-npm --version || { echo "npm not found"; exit 1; }
-[ -d node_modules ] || { echo "Run npm ci first"; exit 1; }
-[ -x bin/cli.js ] || { echo "Run npm run build:ts first"; exit 1; }
-node bin/cli.js --version || { echo "CLI broken"; exit 1; }
+node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>20||(a===20&&b>=17)?0:1)' && echo node-ok
+git rev-parse --show-toplevel                     # works in clones and worktrees
+[ -d node_modules ] && echo deps-ok
+node bin/cli.js --version                         # same as package.json "version"
+node bin/cli.js doctor --no-report | tail -1
 ```
 
-Exit 0 means ready. Exit non-zero prints the failure reason.
+Expected: `node-ok`, the repo path, `deps-ok`, the package version (for example `2.0.0-rc.0`), and `[doctor] all checks passed.` If `bin/cli.js` is missing, run `npm run build:ts`.
 
 ## Drive
 
-The harness is the repo's own npm scripts and the generated CLI. All commands run from `$VERIFY_DIR`.
-
-### TypeScript build
+Run each feature script from the repository root with `VERIFY_DIR` and `EDGE_ADMIN_TOKEN` exported:
 
 ```bash
-cd "$VERIFY_DIR"
-npm run build:ts
+S=.cursor/skills/verify-cdn-security-framework/scripts
+bash $S/verify-build.sh;       echo "exit=$?"
+bash $S/verify-init.sh;        echo "exit=$?"
+bash $S/verify-lint.sh;        echo "exit=$?"
+bash $S/verify-edge-build.sh;  echo "exit=$?"
+bash $S/verify-doctor.sh;      echo "exit=$?"
+bash $S/verify-openapi.sh;     echo "exit=$?"
+bash $S/verify-determinism.sh; echo "exit=$?"
+bash $S/verify-suites.sh;      echo "exit=$?"   # about 4 minutes; pass suite names for a subset
 ```
 
-Expected: Exit 0. Generated files appear in `bin/`, `lib/`, `parser/`, `validator/`, `emitter/`, `contract/`, `openapi/`, `scripts/`, and `source-analysis/`. The CLI at `bin/cli.js` is executable.
-
-### Type checking
-
-```bash
-cd "$VERIFY_DIR"
-npm run typecheck
-```
-
-Expected: Exit 0. No TypeScript errors.
-
-### CLI init
-
-```bash
-cd "$VERIFY_DIR"
-TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
-node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --profile balanced
-# Verify files created
-ls -la policy/security.yml policy/profiles/balanced.yml wrangler.toml
-cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
-```
-
-Expected: Exit 0. Files `policy/security.yml` and `policy/profiles/balanced.yml` are created in the temporary directory (plus `wrangler.toml` for Cloudflare). The YAML is valid. Working tree remains clean.
-
-### CLI build: Cloudflare target
-
-```bash
-cd "$VERIFY_DIR"
-TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
-node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --profile balanced
-node "$VERIFY_DIR/bin/cli.js" build --target cloudflare --policy policy/security.yml --out-dir dist --allow-waf-approximation
-# Verify generated file
-ls -lh dist/edge/cloudflare/index.ts
-cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
-```
-
-Expected: Exit 0. Generated file `dist/edge/cloudflare/index.ts` exists in the temporary directory. It's valid TypeScript that exports a Cloudflare Workers `fetch` handler. Working tree remains clean.
-
-**Note:** `--allow-waf-approximation` is required when the policy uses AWS-specific managed rules (e.g., `AWSManagedRulesKnownBadInputsRuleSet`) that have no exact Cloudflare equivalent. Without this flag, build exits 1 with WAF parity errors (fail-closed by design).
-
-### CLI build: AWS CloudFront target
-
-```bash
-cd "$VERIFY_DIR"
-TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
-node "$VERIFY_DIR/bin/cli.js" init --platform aws --profile balanced
-node "$VERIFY_DIR/bin/cli.js" build --target aws --policy policy/security.yml --out-dir dist
-# Verify generated files
-ls -lh dist/edge/viewer-request.js dist/edge/viewer-response.js dist/edge/origin-request.js
-cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
-```
-
-Expected: Exit 0. Generated files in the temporary directory:
-- `dist/edge/viewer-request.js` (CloudFront Functions format)
-- `dist/edge/viewer-response.js`
-- `dist/edge/origin-request.js` (Lambda@Edge format)
-
-Working tree remains clean.
-
-### Policy lint
-
-```bash
-cd "$VERIFY_DIR"
-npm run lint:policy:ci
-```
-
-Expected: Exit 0. All baseline policies and profiles pass validation. No schema errors, no undeclared controls.
-
-### Policy compilation (from base.yml)
-
-```bash
-cd "$VERIFY_DIR"
-npm run build -- --policy policy/base.yml --out-dir dist
-```
-
-Expected: Exit 0. Edge artifacts in `dist/edge/`.
-
-### Cloudflare WAF generation
-
-```bash
-cd "$VERIFY_DIR"
-node scripts/compile-cloudflare.js
-node scripts/compile-cloudflare-waf.js --policy policy/base.yml --out-dir dist --fail-on-waf-approximation
-```
-
-Expected: Exit 0. WAF ruleset JSON in `dist/waf/` or Cloudflare API-compatible format.
-
-### OpenAPI inspection
-
-```bash
-cd "$VERIFY_DIR/examples/openapi"
-node "$VERIFY_DIR/bin/cli.js" openapi inspect --input openapi.yaml
-```
-
-Expected: Exit 0. Text output on stdout describing endpoints, methods, auth, and policy candidates.
-
-### Contract drift check
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:drift
-```
-
-Expected: Exit 0. No drift between OpenAPI specs and effective policy.
-
-### Doctor command
-
-```bash
-cd "$VERIFY_DIR"
-node bin/cli.js doctor --no-report
-```
-
-Expected: Exit 0. All environment checks pass. No missing deps, no version mismatches.
-
-### Complete test suite
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:ci
-```
-
-Expected: Exit 0 when **all three components pass**:
-1. `npm audit --audit-level=high` (no high/critical vulnerabilities)
-2. `npm run build:ts` (TypeScript compilation)
-3. `npm run test:ci:rest` (all component tests)
-
-Component tests include: boundary checks, docs sync, policy lint, build, drift, determinism, security baseline, package smoke, coverage ≥80%.
-
-**Note:** test:vitest has 32 expected failures in `test/contract/auth-cache-regression.test.ts` (bounded auth/cache model regression gate, opt-in feature). Vitest still exits 0 when overall pass rate is acceptable.
-
-If npm audit fails (vulnerabilities in dependencies), `test:ci` exits non-zero before running component tests. See PR #1166 for audit vulnerability fixes.
-
-### Cloudflare HTTP E2E
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:cloudflare-http-e2e
-```
-
-Expected: Exit 0. Native Cloudflare Workers `workerd` runtime tests pass. Verifies JWKS auth, request blocking, response headers.
-
-### Unit tests
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:unit
-```
-
-Expected: Exit 0. All unit test harnesses pass: errors, value normalization, generated boundary, single-pack, release binding, compiler phases, compile, infra, schema lint, doctor, emit-waf, programmatic API, Cloudflare WAF parity, fingerprint candidates, policy I/O, OpenAPI benchmark, source-analysis benchmark.
-
-### Runtime tests
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:runtime
-```
-
-Expected: Exit 0. Generated CloudFront Functions and Cloudflare Workers artifacts pass synthetic event playback.
-
-### Vitest tests
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:vitest
-```
-
-Expected: Exit 0. All Vitest-based tests pass.
-
-### Impact analysis
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:impact
-```
-
-Expected: Exit 0. Impact unit tests and impact runner unit tests pass.
-
-### Release matrix tests
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:release-matrix
-```
-
-Expected: Exit 0. Release matrix unit tests and release matrix check pass. Validates supported Node versions and policy schema compatibility.
-
-### Determinism check
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:determinism
-```
-
-Expected: Exit 0. Same input produces identical output across runs (bit-for-bit).
-
-### Security baseline check
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:security-baseline
-```
-
-Expected: Exit 0. Generated artifacts meet minimum security thresholds.
-
-### Fuzz tests
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:fuzz
-```
-
-Expected: Exit 0. Regex fuzz tests find no catastrophic backtracking or crashes.
-
-### Edge container tests
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:edge-container
-```
-
-Expected: Exit 0. Simulated attack payloads are blocked or normalized by generated edge code.
-
-### Cloudflare integration tests
-
-```bash
-cd "$VERIFY_DIR"
-npm run test:cloudflare-integration
-```
-
-Expected: Exit 0. Integration tests with Cloudflare-specific features pass.
+To keep evidence, tee each run: `bash $S/verify-edge-build.sh | tee "$VERIFY_DIR/evidence-edge-build.txt"`.
+
+**Entry points used**
+
+- CLI: `--version`, `init`, `build --target aws|cloudflare`, `doctor`, `openapi inspect`, `openapi generate-policy`, `contract diff`
+- Scripts: `scripts/policy-lint.js <policy>`, `npm run build:ts|typecheck|lint:policy:ci|test:*`
+- Generated code: `viewer-request.js` and `viewer-response.js` run in a `vm` context with CloudFront event objects. `edge/cloudflare/index.ts` is transpiled with esbuild and called as `worker.fetch(request, env)` with a stubbed origin `fetch`, the same way `scripts/cloudflare-runtime-tests.js` does it.
+
+**Exit codes the scripts assert**
+
+| Command | Exit | When |
+|---|---|---|
+| `init` | 1 | `policy/security.yml` already exists and no `--force` |
+| `scripts/policy-lint.js` | 1 | schema violation (`Schema validation failed: ...`) |
+| `build --target cloudflare` | 1 | approximate WAF mapping without `--allow-waf-approximation` |
+| `doctor` | 1 | any failing check, such as an unset `EDGE_ADMIN_TOKEN` |
+| `contract diff` | 1 | findings at or above `--fail-on` (default `error`) |
+| `contract diff` | 2 | usage or input error, such as a missing `--target` |
 
 ## Evidence
 
-Capture for each feature verification:
+- Script output (PASS/FAIL lines and `SUMMARY:`) and exit code for each feature
+- `$VERIFY_DIR/outputs/<feature>/*.stdout|*.stderr` for every CLI call, and generated artifacts under the same directory
+- `$VERIFY_DIR/outputs/suites/<suite>.log` for each npm suite
 
-- **Command:** The exact command run
-- **Exit code:** 0 for pass, non-zero for fail
-- **stdout/stderr:** Captured to `$VERIFY_DIR/verify-results-<timestamp>/<feature-id>.log`
-- **Generated artifacts:** List files created in `dist/`, `reports/`, or example directories
-- **Security outputs:** For policy compilation, capture a snippet of the generated edge code (first 50 lines) and confirm required security headers or blocks are present
-
-Proof standards:
-- Exercise the real CLI and npm scripts, not test-only entry points
-- Verify generated artifacts are syntactically valid (parse TypeScript/JavaScript, validate JSON schemas)
-- Check security outputs contain expected controls (e.g., `X-Frame-Options`, `Content-Security-Policy` in Cloudflare Workers, path normalization in CloudFront Functions)
-- For E2E tests, confirm the runtime (workerd or Node) actually executes the artifact
-- Never mock the CLI, policy parser, or compiler core
-
-Mocks only where a production boundary already isolates an external system (GitHub API, Cloudflare API).
+Report each feature as PASS (all checks pass) or FAIL (any FAIL line, with its reason line). Never report a check as passing that the script did not print as PASS.
 
 ## Cleanup
 
-After verification:
-
 ```bash
-cd "$VERIFY_DIR"
-rm -rf dist/ reports/ doctor-report.json coverage/
-# Clean up temporary directories created during verification
-# (init/build outputs are already in /tmp and will be auto-cleaned)
-# Preserve evidence:
-# mkdir -p verify-results-$(date +%s)
-# mv *.log verify-results-$(date +%s)/
+rm -rf "$VERIFY_DIR"
+git status --porcelain     # expect no output
 ```
 
-**Working tree cleanliness:**
-
-Before and after each feature verification, run:
-
-```bash
-cd "$VERIFY_DIR"
-git status --porcelain
-```
-
-Expected: Empty output. All `init` and `build` commands output to temporary directories (created with `mktemp -d`) outside `$VERIFY_DIR`. The working tree must remain clean.
-
-Never remove:
-- `node_modules/` (reused across features)
-- `bin/`, `lib/`, `scripts/` (generated TypeScript outputs, cleaned by `git clean`)
-- Verification evidence logs
+The scripts never write inside the repository. The npm suites write only gitignored paths (`bin/*.js`, `lib/`, `dist/`, `coverage/`, `reports/` and other build output). No processes stay running.
 
 ## Helpers
 
-No external scripts. All commands use the repo's own npm scripts and CLI.
+- `scripts/lib/harness.sh` handles `VERIFY_DIR` and repo-root checks, `feature_dir`, `run` (captures exit code, stdout, stderr), `result`, `absorb` (counts PASS/FAIL lines from a child, so a crash counts as FAIL), `porcelain_clean` and `summary`.
+- `scripts/lib/edge-probe.mjs` runs generated AWS or Cloudflare edge code against synthetic requests.
+- `scripts/verify-*.sh` is one script per feature.
 
 ## Feature map
 
-See `features/README.md` for the index and `features/*.md` for per-feature recipes.
+See [features/README.md](./features/README.md):
+
+- [Build](./features/build.md)
+- [CLI init](./features/cli-init.md)
+- [Policy lint](./features/policy-lint.md)
+- [Edge build](./features/edge-build.md)
+- [Doctor](./features/doctor.md)
+- [OpenAPI and contract drift](./features/openapi-contract.md)
+- [Determinism](./features/determinism.md)
+- [Test suites](./features/test-suites.md)
+
+## Common issues
+
+- **`VERIFY_DIR is not set`** or **`EDGE_ADMIN_TOKEN is not set`**: export both (see Launch).
+- **`run from the repository root after npm run build:ts`**: `cd "$(git rev-parse --show-toplevel)"`, then build.
+- **`--out` / input path outside the workspace**: `openapi` and `contract` only accept paths inside `--workspace-root` (default `.`). The script copies the example into its output directory and runs there.
+- **`Cannot find module .../bin/cli.js` inside a suite**: something removed the build output during the run. Do not run two suites or a build in the same checkout at once.
+- **npm 11 skips install scripts for `esbuild`, `fsevents`, `workerd`**: the packages still work (`npx workerd --version`). No action needed.

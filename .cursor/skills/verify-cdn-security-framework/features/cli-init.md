@@ -1,93 +1,38 @@
-# CLI Init
+# CLI init
 
-Scaffold `policy/security.yml` and profile files from built-in templates. This is the first user step in a new project.
+`init` scaffolds `policy/security.yml` and `policy/profiles/<profile>.yml` (plus `wrangler.toml` for Cloudflare) in the current directory. It refuses to overwrite an existing policy unless `--force` is given.
 
 ## Sub-features
 
-- **init-balanced** — Initialize with the `balanced` profile (default)
-- **init-strict** — Initialize with the `strict` profile
-- **init-permissive** — Initialize with the `permissive` profile
-- **init-archetype** — Initialize from an archetype (spa-static-site, rest-api, admin-panel, microservice-origin)
-- **init-noninteractive** — Non-interactive mode with `--yes` flag
-- **init-idempotency** — Re-running init does not corrupt existing files unless `--force` is used
+- `init-scaffold`: `init --platform cloudflare --profile balanced` writes the three files
+- `init-valid`: the scaffold parses as YAML with `version: 2` and passes `scripts/policy-lint.js`
+- `init-no-overwrite`: a second `init` exits 1 with `[ERROR] policy/security.yml or policy/profiles/ already exists. Use --force to overwrite.` and keeps a local edit
+- `init-force`: `--force` replaces the edited file with the scaffold
 
-## How to get to it (user POV)
+## User entry points
 
-From the quickstart guide or README:
-- `npx cdn-security init` or `node bin/cli.js init`
-- Choose a profile interactively, or pass `--profile balanced` / `--profile strict` / `--profile permissive`
-- Or choose an archetype: `--archetype spa-static-site` / `--archetype rest-api` / `--archetype admin-panel` / `--archetype microservice-origin`
-- Use `--yes` to skip confirmation prompts
+- `npx cdn-security init --platform aws|cloudflare --profile strict|balanced|permissive [--force]`
+- Guided mode (`init` without flags) prompts interactively and is not driven here.
 
-From examples:
-- `examples/cloudflare/`: `npm run init` (alias for `npx cdn-security init --non-interactive --profile balanced --yes`)
-- `examples/aws-cloudfront/`: same pattern
+## Verification procedure
 
-## Driving it
+```bash
+bash .cursor/skills/verify-cdn-security-framework/scripts/verify-init.sh; echo "exit=$?"
+```
 
-**Preconditions:**
-- TypeScript built: `bin/cli.js` is executable
-- Working in a temporary directory or example directory
-- No existing `policy/security.yml` (unless testing idempotency or --force)
+The project directory is `$VERIFY_DIR/outputs/init/project`. Expected output (exit 0):
 
-**Commands:**
-
-1. **Init with balanced profile:**
-   ```bash
-   cd "$VERIFY_DIR"
-   TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
-   node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --profile balanced
-   cat policy/security.yml | grep -q 'version: 2' && echo "PASS: Policy schema version 2"
-   cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
-   git status --porcelain  # Must be empty
-   ```
-  - **Expected:** Exit 0. Files created in temporary directory:
-    - `policy/security.yml`
-    - `policy/profiles/balanced.yml`
-    - `wrangler.toml` (Cloudflare platform specific)
-  - **Verification:** Policy schema version 2, working tree clean
-
-2. **Init with strict profile:**
-   ```bash
-   cd "$VERIFY_DIR"
-   TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
-   node "$VERIFY_DIR/bin/cli.js" init --platform aws --profile strict
-   cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
-   git status --porcelain  # Must be empty
-   ```
-   - **Expected:** Exit 0. Files created in temporary directory. Working tree clean.
-
-3. **Init from archetype:**
-   ```bash
-   cd "$VERIFY_DIR"
-   TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
-   node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --archetype rest-api
-   cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
-   git status --porcelain  # Must be empty
-   ```
-   - **Expected:** Exit 0. Policy tailored for REST API created in temporary directory. Working tree clean.
-
-4. **Idempotency check (should refuse without --force):**
-   ```bash
-   cd "$VERIFY_DIR"
-   TEMP_DIR=$(mktemp -d) && cd "$TEMP_DIR"
-   node "$VERIFY_DIR/bin/cli.js" init --platform cloudflare --profile balanced
-   node "$VERIFY_DIR/bin/cli.js" init --platform aws --profile strict 2>&1 | grep -q "already exists" && echo "PASS: Refused to overwrite" || echo "FAIL: Should have refused"
-   cd "$VERIFY_DIR" && rm -rf "$TEMP_DIR"
-   git status --porcelain  # Must be empty
-   ```
-   - **Expected:** Second init exits non-zero or prints a warning. Does not overwrite `policy/security.yml` without `--force`. Working tree clean.
-
-**Evidence to capture:**
-- Exit code and stdout/stderr from each `init` command
-- Created file list: `find policy -type f`
-- First 30 lines of `policy/security.yml` to confirm version and profile metadata
-- Byte count or checksum of generated files to prove non-corruption
+```
+PASS: init --platform cloudflare --profile balanced writes security.yml, profiles/balanced.yml, wrangler.toml
+PASS: policy/security.yml parses as YAML with version: 2
+PASS: scaffolded policy passes policy-lint
+PASS: second init exits 1 with 'already exists' and keeps the edited security.yml
+PASS: init --force overwrites the edited security.yml with the scaffold
+PASS: init leaves the repository working tree clean
+SUMMARY: 6 pass, 0 fail, 0 skip
+```
 
 ## Gotchas
 
-- The init command creates `policy/` and `policy/profiles/` directories. If the working directory is not writable, init fails.
-- The framework's built-in templates are in `templates/` or `policy/` in the repo. If those are missing, init cannot proceed.
-- The `--platform <name>` flag (aws | cloudflare) is required. Without it, init prompts interactively.
-- If `policy/security.yml` already exists, init refuses to overwrite unless `--force` is passed. Test this idempotency.
-- Init does not validate the policy beyond copying templates. Validation happens in `build` or `lint:policy`.
+- There is no `--non-interactive` or `--yes` option. Passing `--platform` and `--profile` is enough to skip prompts.
+- Never run `init` in the repository root. It would write `policy/security.yml` there.

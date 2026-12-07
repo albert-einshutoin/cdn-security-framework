@@ -1,76 +1,42 @@
-# CDN Security Framework verification map
+# CDN Security Framework verification feature map
 
-This directory is the maintained source for verifying user-facing behavior of the CDN Security Framework. Read the index before running verification, then use the matching feature file as the recipe.
+Each feature file maps a user-facing capability to one script in `../scripts/` and lists the exact PASS/FAIL lines that script prints when the product behaves as documented. The product is the source of truth. If a script disagrees with the product, fix the script and this map, not the product.
 
 ## Baseline preconditions
 
-- Working directory: `$(git rev-parse --show-toplevel)`
-- Node.js ≥ 20.17.0
-- Dependencies installed: `npm ci` completed successfully
-- TypeScript built: `npm run build:ts` completed, `bin/cli.js` is executable
-- Environment variables set:
-  ```bash
-  export VERIFY_DIR="$(git rev-parse --show-toplevel)"
-  export CSF_SOURCE="$(git -C "$VERIFY_DIR" rev-parse HEAD)"
-  export GITHUB_RUN_ID="${GITHUB_RUN_ID:-local-$(date +%s)}"
-  export GITHUB_RUN_ATTEMPT="${GITHUB_RUN_ATTEMPT:-1}"
-  ```
-- Never hardcode absolute paths outside `$VERIFY_DIR`
+- Working directory: repository root (`cd "$(git rev-parse --show-toplevel)"`)
+- `npm ci` done, `VERIFY_DIR` and `EDGE_ADMIN_TOKEN` exported (see SKILL.md "Launch")
 
-## Driving conventions
+## Running
 
-- Start every recipe from the baseline state unless preconditions say otherwise
-- All commands run from `$VERIFY_DIR` (repo root)
-- Exit code 0 means pass, non-zero means fail
-- Capture stdout, stderr, and exit code for every command
-- Preserve generated artifacts until evidence is captured
-- Run cleanup between features to avoid state leakage
+| Feature | Command (from repo root) |
+|---|---|
+| [Build](./build.md) | `bash .cursor/skills/verify-cdn-security-framework/scripts/verify-build.sh` |
+| [CLI init](./cli-init.md) | `bash .cursor/skills/verify-cdn-security-framework/scripts/verify-init.sh` |
+| [Policy lint](./policy-lint.md) | `bash .cursor/skills/verify-cdn-security-framework/scripts/verify-lint.sh` |
+| [Edge build](./edge-build.md) | `bash .cursor/skills/verify-cdn-security-framework/scripts/verify-edge-build.sh` |
+| [Doctor](./doctor.md) | `bash .cursor/skills/verify-cdn-security-framework/scripts/verify-doctor.sh` |
+| [OpenAPI and contract drift](./openapi-contract.md) | `bash .cursor/skills/verify-cdn-security-framework/scripts/verify-openapi.sh` |
+| [Determinism](./determinism.md) | `bash .cursor/skills/verify-cdn-security-framework/scripts/verify-determinism.sh` |
+| [Test suites](./test-suites.md) | `bash .cursor/skills/verify-cdn-security-framework/scripts/verify-suites.sh [suite ...]` |
 
-## Proof and skip reporting
+## Proof standards
 
-- Capture the command invocation, exit code, and key output lines
-- For generated code, verify syntax validity and presence of expected security controls
-- For test suites, report pass/fail and any test failures
-- Record the feature ID with every evidence artifact
-- Report unreachable features with the attempted command and unmet precondition
-- Do not claim a feature verified if its prerequisites failed
+- A check prints PASS only after asserting the property in its name. Security behavior is checked by running the generated edge code on synthetic requests and reading the status, whether the origin was reached, and the response headers. A grep of generated source does not count.
+- Error paths assert the exit code and the product's message, not just a nonzero exit.
+- Every check that blocks or rejects has a paired check that allows, so a handler that rejects everything fails.
+- Outputs go to `$VERIFY_DIR/outputs/<feature>/`, which each run empties first. Nothing is written inside the repository. Policies under `policy/` are copied before they are modified.
 
 ## Feature entry contract
 
-Each feature file uses exactly these H2 sections:
+Each feature file has an H1 title, one behavior paragraph, sub-features, user entry points, the verification procedure (command and expected output), and gotchas.
 
-1. **Sub-features** — short IDs with one-line descriptions
-2. **How to get to it (user POV)** — entry points from docs, CLI help, or workflow
-3. **Driving it** — exact commands and expected results
-4. **Gotchas** — traps that waste or invalidate verification
+## Not covered
 
-## Features
-
-Core user workflows:
-
-- [TypeScript Build](./typescript-build.md) — Build TypeScript sources to executable JavaScript
-- [CLI Init](./cli-init.md) — Scaffold policy files from profiles or archetypes
-- [Policy Compilation: Cloudflare](./policy-compile-cloudflare.md) — Generate Cloudflare Workers edge code
-- [Policy Compilation: AWS CloudFront](./policy-compile-cloudfront.md) — Generate CloudFront Functions and Lambda@Edge code
-- [Policy Lint](./policy-lint.md) — Validate policy YAML against schema and detect errors
-- [OpenAPI Integration](./openapi-integration.md) — Inspect OpenAPI specs and detect policy drift
-- [Complete Validation](./complete-validation.md) — Run the full CI test suite (`test:ci`)
-- [Cloudflare HTTP E2E](./cloudflare-http-e2e.md) — Native workerd runtime tests with JWKS auth
-- [Doctor Check](./doctor-check.md) — Environment diagnostics and dependency validation
-- [Security Baseline](./security-baseline.md) — Verify generated artifacts meet minimum security standards
-
-Additional capabilities:
-
-- [Contract Drift](./contract-drift.md) — Detect mismatches between OpenAPI and policy
-- [Determinism](./determinism.md) — Verify bit-for-bit reproducible builds
-- [Runtime Tests](./runtime-tests.md) — Synthetic event playback for generated edge code
-- [Unit Tests](./unit-tests.md) — All unit test harnesses (errors, boundaries, single-pack, etc.)
-- [Fuzz Tests](./fuzz-tests.md) — Regex fuzz tests for catastrophic backtracking
-- [Edge Container Attack Tests](./edge-container-attack-tests.md) — Simulated attack payload blocking
+- Deploying to real CloudFront or Cloudflare, and Terraform apply of the generated `infra/*.tf.json`
+- `npm run test:all`-only suites outside `verify-suites.sh`, benchmarks, `advisory check` (needs network), and the opt-in auth/cache model gate in AGENTS.md
+- Release and publish workflows
 
 ## Maintenance
 
-When the CLI or policy schema changes:
-1. Update the affected feature file with new commands or expected outputs
-2. Re-run verification for that feature
-3. Update this README if entry points or preconditions change
+When product behavior changes, update the script check and the expected lines in the feature file together, rerun the script, and paste its real output.
