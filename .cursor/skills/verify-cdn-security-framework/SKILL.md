@@ -20,14 +20,15 @@ The framework is a build-time CLI. There is no service to keep running.
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-npm ci                                  # first time only; also runs build:ts
-export EDGE_ADMIN_TOKEN="${EDGE_ADMIN_TOKEN:-ci-build-token-not-for-deploy}"
 export VERIFY_DIR="${VERIFY_DIR:-$(mktemp -d /tmp/csf-verify.XXXXXX)}"
+export TMPDIR="$VERIFY_DIR/tmp"; mkdir -p "$TMPDIR"
+export EDGE_ADMIN_TOKEN="${EDGE_ADMIN_TOKEN:-ci-build-token-not-for-deploy}"
+npm ci                                  # first time only; also runs build:ts
 ```
 
 `policy/base.yml` gates `/admin`, `/docs` and `/swagger` with header `x-edge-token`, compared with `EDGE_ADMIN_TOKEN`. `build` and `doctor` fail when it is unset. CloudFront Functions cannot read env vars, so the value is baked into the generated `viewer-request.js`. The placeholder is the one CI uses (`.github/workflows/policy-lint.yml`). Never deploy it.
 
-`VERIFY_DIR` is a scratch directory outside the repository. Each script puts its outputs in `$VERIFY_DIR/outputs/<feature>/` and empties that directory first. Some steps also write gitignored paths inside the repository and entries in the system temp directory. Cleanup lists every such write.
+`VERIFY_DIR` is a scratch directory outside the repository. Each script puts its outputs in `$VERIFY_DIR/outputs/<feature>/` and empties that directory first. `TMPDIR` points inside `VERIFY_DIR`, so temp files from npm, Node and the repository's tests land there too. `scripts/lib/harness.sh` sets the same `TMPDIR` for every script, so the scripts stay confined even when this export is skipped. Keep the export for the Doctor block and `npm ci`, which run outside the scripts.
 
 ## Doctor
 
@@ -93,21 +94,22 @@ rm -rf "$VERIFY_DIR"
 git status --porcelain     # expect no output
 ```
 
-Cleanup removes only `$VERIFY_DIR`. A traced run on a fresh clone found these other writes. All repository paths are gitignored, so `git status --porcelain` stays empty.
+`rm -rf "$VERIFY_DIR"` also removes every temp write, because `TMPDIR` points inside it. The skill guarantees three things:
 
-- `doctor` (the Doctor block and `verify-doctor.sh`) creates `dist/edge/` and `dist/infra/` when they are missing.
-- `verify-build.sh`, `verify-lint.sh` and every suite rewrite the `tsc` output that `npm ci` created (`bin/`, `lib/`, `scripts/` and the other compiled directories). `verify-build.sh` adds `.tsbuildinfo`.
-- `verify-suites.sh` writes `dist/` before each suite. Its `dist/edge/viewer-request.js` has `EDGE_ADMIN_TOKEN` baked in. `test:ci` adds `coverage/`. `test:ci`, `test:release-matrix`, `test:cloudflare-http-e2e` and `test:determinism` write JSON into `reports/`, and `test:vitest` creates it empty. `test:ci` and `test:vitest` add `node_modules/.vite/vitest/`.
-- The suites leave entries in the system temp directory, named `cdn-security-diff-*`, `cf-runtime-*`, `contract-*`, `doctor-unit-*`, `finding-exceptions-*`, `impact-*` and `*-policy-contract-diff-*.yml`. The repository's own tests create them and do not remove them, so they pile up across runs.
-- `verify-init.sh`, `verify-edge-build.sh`, `verify-openapi.sh` and `verify-determinism.sh` write only under `$VERIFY_DIR`.
+- Tracked files stay unchanged, so `git status --porcelain` is empty after a run.
+- Other repository writes are gitignored. A traced run added `dist/` (its `dist/edge/viewer-request.js` has `EDGE_ADMIN_TOKEN` baked in), `coverage/`, `reports/`, `.tsbuildinfo` and `node_modules/.vite/`, and rewrites the `tsc` output that `npm ci` created. `doctor` creates `dist/edge/` and `dist/infra/` when they are missing.
+- Temp writes from programs that honor `TMPDIR` (npm, Node and the repository's tests do) go under `$VERIFY_DIR/tmp`, not the system temp directory.
 
-To remove the added repository paths, run `git clean -fdX -- .tsbuildinfo dist coverage reports` and `rm -rf node_modules/.vite`. Do not pass `node_modules/...` to `git clean -X`, because it deletes all of `node_modules`. Keep `bin/` and `lib/`, since the CLI runs from them. To list the temp entries, run:
+The skill does not control caches and logs that tools keep in the home directory, such as npm's cache under `~/.npm`.
+
+To remove those repository paths:
 
 ```bash
-find "$(node -p 'require("os").tmpdir()')" -maxdepth 1 \( -name 'cdn-security-diff-*' -o -name 'cf-runtime-*' -o -name 'contract-*' -o -name 'doctor-unit-*' -o -name 'finding-exceptions-*' -o -name 'impact-*' -o -name '*-policy-contract-diff-*.yml' \) -print
+git clean -fdX -- .tsbuildinfo dist coverage reports
+rm -rf node_modules/.vite
 ```
 
-Check the list, then remove the entries if nothing else on the machine uses those names. No processes stay running.
+Do not pass `node_modules/...` to `git clean -X`, because it deletes all of `node_modules`. Keep `bin/` and `lib/`, since the CLI runs from them. No processes stay running.
 
 ## Helpers
 

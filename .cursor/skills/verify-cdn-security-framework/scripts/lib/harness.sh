@@ -10,6 +10,11 @@ set -u
   exit 2
 }
 
+# Every temp write by this script and its children (npm, node, the repo's
+# tests) goes under $VERIFY_DIR, so Cleanup's rm -rf removes it.
+export TMPDIR="$VERIFY_DIR/tmp"
+mkdir -p "$TMPDIR"
+
 REPO="$(pwd)"
 CLI="$REPO/bin/cli.js"
 HARNESS_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
