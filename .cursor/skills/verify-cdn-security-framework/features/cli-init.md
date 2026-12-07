@@ -35,4 +35,4 @@ SUMMARY: 6 pass, 0 fail, 0 skip
 ## Gotchas
 
 - There is no `--non-interactive` or `--yes` option. Passing `--platform` and `--profile` is enough to skip prompts.
-- Never run `init` in the repository root. It would write `policy/security.yml` there.
+- Never run `init` in the repository root. There it exits 1, because `policy/profiles/` exists. With `--force` it overwrites the tracked `policy/profiles/balanced.yml` and writes `wrangler.toml` and the gitignored `policy/security.yml`.

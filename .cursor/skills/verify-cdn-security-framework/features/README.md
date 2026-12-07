@@ -25,7 +25,7 @@ Each feature file maps a user-facing capability to one script in `../scripts/` a
 - A check prints PASS only after asserting the property in its name. Security behavior is checked by running the generated edge code on synthetic requests and reading the status, whether the origin was reached, and the response headers. A grep of generated source does not count.
 - Error paths assert the exit code and the product's message, not just a nonzero exit.
 - Every check that blocks or rejects has a paired check that allows, so a handler that rejects everything fails.
-- Outputs go to `$VERIFY_DIR/outputs/<feature>/`, which each run empties first. Policies under `policy/` are copied before they are modified. The only writes inside the repository are gitignored build output from npm scripts (`bin/`, `lib/`, `dist/`, `coverage/`, `reports/`, `.tsbuildinfo`), listed under Cleanup in SKILL.md.
+- Outputs go to `$VERIFY_DIR/outputs/<feature>/`, which each run empties first. Policies under `policy/` are copied before they are modified. Writes outside `$VERIFY_DIR` (gitignored repository paths and system temp entries) are listed under Cleanup in SKILL.md.
 
 ## Feature entry contract
 

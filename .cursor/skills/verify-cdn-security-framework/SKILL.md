@@ -27,11 +27,11 @@ export VERIFY_DIR="${VERIFY_DIR:-$(mktemp -d /tmp/csf-verify.XXXXXX)}"
 
 `policy/base.yml` gates `/admin`, `/docs` and `/swagger` with header `x-edge-token`, compared with `EDGE_ADMIN_TOKEN`. `build` and `doctor` fail when it is unset. CloudFront Functions cannot read env vars, so the value is baked into the generated `viewer-request.js`. The placeholder is the one CI uses (`.github/workflows/policy-lint.yml`). Never deploy it.
 
-`VERIFY_DIR` is a scratch directory outside the repository. Each script puts its outputs in `$VERIFY_DIR/outputs/<feature>/` and empties that directory first. The npm scripts run by `verify-build.sh`, `verify-lint.sh` and `verify-suites.sh` also write gitignored build output inside the repository (listed under Cleanup).
+`VERIFY_DIR` is a scratch directory outside the repository. Each script puts its outputs in `$VERIFY_DIR/outputs/<feature>/` and empties that directory first. Some steps also write gitignored paths inside the repository and entries in the system temp directory. Cleanup lists every such write.
 
 ## Doctor
 
-Read-only checks before a run:
+Checks before a run. They change no tracked file. `doctor` creates `dist/edge/` and `dist/infra/` when they are missing, because its writability probe makes them and deletes only its probe file.
 
 ```bash
 node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>20||(a===20&&b>=17)?0:1)' && echo node-ok
@@ -93,7 +93,21 @@ rm -rf "$VERIFY_DIR"
 git status --porcelain     # expect no output
 ```
 
-Cleanup removes only `$VERIFY_DIR`. The npm scripts leave gitignored build output in the repository. They rewrite the `tsc` output that `npm ci` already created (`bin/`, `lib/`, `scripts/*.js` and similar) and add `.tsbuildinfo`, `dist/` (its `dist/edge/viewer-request.js` has `EDGE_ADMIN_TOKEN` baked in), `coverage/` and `reports/`. All are gitignored, so `git status --porcelain` stays empty. To remove the added paths, run `git clean -fdX -- .tsbuildinfo dist coverage reports`. Keep `bin/` and `lib/`, since the CLI runs from them. No processes stay running.
+Cleanup removes only `$VERIFY_DIR`. A traced run on a fresh clone found these other writes. All repository paths are gitignored, so `git status --porcelain` stays empty.
+
+- `doctor` (the Doctor block and `verify-doctor.sh`) creates `dist/edge/` and `dist/infra/` when they are missing.
+- `verify-build.sh`, `verify-lint.sh` and every suite rewrite the `tsc` output that `npm ci` created (`bin/`, `lib/`, `scripts/` and the other compiled directories). `verify-build.sh` adds `.tsbuildinfo`.
+- `verify-suites.sh` writes `dist/` before each suite. Its `dist/edge/viewer-request.js` has `EDGE_ADMIN_TOKEN` baked in. `test:ci` and `test:release-matrix` add `coverage/` and `reports/`. `test:ci` and `test:vitest` add `node_modules/.vite/vitest/`.
+- The suites leave entries in the system temp directory, named `cdn-security-diff-*`, `cf-runtime-*`, `contract-*`, `doctor-unit-*`, `finding-exceptions-*`, `impact-*` and `*-policy-contract-diff-*.yml`. The repository's own tests create them and do not remove them, so they pile up across runs.
+- `verify-init.sh`, `verify-edge-build.sh`, `verify-openapi.sh` and `verify-determinism.sh` write only under `$VERIFY_DIR`.
+
+To remove the added repository paths, run `git clean -fdX -- .tsbuildinfo dist coverage reports` and `rm -rf node_modules/.vite`. Do not pass `node_modules/...` to `git clean -X`, because it deletes all of `node_modules`. Keep `bin/` and `lib/`, since the CLI runs from them. To list the temp entries, run:
+
+```bash
+find "$(node -p 'require("os").tmpdir()')" -maxdepth 1 \( -name 'cdn-security-diff-*' -o -name 'cf-runtime-*' -o -name 'contract-*' -o -name 'doctor-unit-*' -o -name 'finding-exceptions-*' -o -name 'impact-*' -o -name '*-policy-contract-diff-*.yml' \) -print
+```
+
+Check the list, then remove the entries if nothing else on the machine uses those names. No processes stay running.
 
 ## Helpers
 

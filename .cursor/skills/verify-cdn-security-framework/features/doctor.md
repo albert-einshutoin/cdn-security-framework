@@ -31,4 +31,5 @@ SUMMARY: 4 pass, 0 fail, 0 skip
 ## Gotchas
 
 - Without `--report` or `--no-report`, doctor writes `doctor-report.json` in the current directory (gitignored). The script writes the report under `$VERIFY_DIR`.
+- `doctor` is not read-only. The `dist_edge_writable` and `dist_infra_writable` checks create `dist/edge/` and `dist/infra/` under the current directory when they are missing, and delete only their probe files. Both paths are gitignored, and `git clean -fdX -- dist` removes them.
 - Failing checks go to stderr. Passing checks and the summary line go to stdout.
