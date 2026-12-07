@@ -4,7 +4,7 @@ The repository's own npm suites are the deepest checks. `npm run test:ci` is the
 
 ## Sub-features
 
-`verify-suites.sh` first runs `npm run build` (several suites read `dist/edge/*.js`), then runs these in order and checks that each exits 0 and leaves `git status --porcelain` empty:
+`verify-suites.sh` runs `npm run build` before each suite, because several suites read `dist/edge/*.js` and a suite such as `test:ci` can leave it built with another token. It runs these in order and checks that each exits 0 and leaves `git status --porcelain` empty:
 
 `test:ci`, `test:cloudflare-http-e2e`, `test:unit`, `test:runtime`, `test:vitest`, `test:impact`, `test:release-matrix`, `test:determinism`, `test:security-baseline`, `test:fuzz`, `test:edge-container`, `test:cloudflare-integration`
 
@@ -24,7 +24,7 @@ bash .cursor/skills/verify-cdn-security-framework/scripts/verify-suites.sh test:
 Expected output (exit 0, durations vary):
 
 ```
-PASS: npm run build writes dist/edge/viewer-request.js
+PASS: npm run build writes dist/edge/viewer-request.js with EDGE_ADMIN_TOKEN
 PASS: npm run test:ci exits 0 and leaves the tree clean (<n>s)
 PASS: npm run test:cloudflare-http-e2e exits 0 and leaves the tree clean (<n>s)
 PASS: npm run test:unit exits 0 and leaves the tree clean (<n>s)
@@ -49,5 +49,5 @@ None. On main `da409c9`, `npm run test:vitest` reported `Test Files 60 passed (6
 
 - `test:ci` starts with `npm audit --audit-level=high`. A new high advisory in a dependency fails it before any test runs. The log shows the advisory.
 - Do not run suites or builds in the same checkout at the same time. Each rebuilds `bin/` and the others can see a missing `bin/cli.js`.
-- `test:runtime` reads `dist/edge/viewer-request.js` and fails with `Could not read dist/edge/viewer-request.js. Run: npm run build` when it is missing. The script builds first for this reason.
+- `test:runtime` reads `dist/edge/viewer-request.js` and sends `$EDGE_ADMIN_TOKEN` as `x-edge-token`. Without `dist/` it fails with `Could not read dist/edge/viewer-request.js. Run: npm run build`. After `npm run test:ci` in the same checkout, `dist/` holds `edge-container-test-token` and `test:runtime` reports `Total: 10 failed out of 76 tests` (401 on `/admin`, `/docs`, `/swagger`). The script rebuilds before each suite for this reason. Run `npm run build` first when you run `test:runtime` by hand.
 - Logs are in `$VERIFY_DIR/outputs/suites/<suite>.log` (`:` replaced by `_`).

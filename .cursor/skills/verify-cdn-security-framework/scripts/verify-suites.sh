@@ -12,17 +12,22 @@ SUITES=(test:ci test:cloudflare-http-e2e test:unit test:runtime test:vitest test
   test:cloudflare-integration)
 [ "$#" -gt 0 ] && SUITES=("$@")
 
-# test:runtime and others read dist/edge/*.js, which only `npm run build` writes.
-# Build first so a subset run on a fresh clone does not depend on test:ci order.
-run build npm run build
-why=""
-if [ "$CODE" -ne 0 ]; then why="exit $CODE: $(tail_of "$ERR")"
-elif [ ! -s "$REPO/dist/edge/viewer-request.js" ]; then why="dist/edge/viewer-request.js missing"
-fi
-result "npm run build writes dist/edge/viewer-request.js" "$why"
+# Several suites read dist/edge/*.js, which only `npm run build` writes, and
+# test:runtime sends $EDGE_ADMIN_TOKEN to it. test:ci leaves dist/ built with
+# another token, so rebuild before every suite instead of relying on order.
+build_dist() {
+  run build npm run build
+  if [ "$CODE" -ne 0 ]; then echo "npm run build exit $CODE: $(tail_of "$ERR")"
+  elif ! grep -qF "$EDGE_ADMIN_TOKEN" "$REPO/dist/edge/viewer-request.js" 2>/dev/null; then
+    echo "dist/edge/viewer-request.js missing or without EDGE_ADMIN_TOKEN"
+  fi
+}
+result "npm run build writes dist/edge/viewer-request.js with EDGE_ADMIN_TOKEN" "$(build_dist)"
 
 for s in "${SUITES[@]}"; do
   log="$WORK/${s//:/_}.log"
+  why=$(build_dist)
+  if [ -n "$why" ]; then result "npm run $s exits 0 and leaves the tree clean" "before the suite: $why"; continue; fi
   start=$(date +%s)
   npm run "$s" >"$log" 2>&1
   code=$?
