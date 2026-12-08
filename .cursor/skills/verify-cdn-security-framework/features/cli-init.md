@@ -12,9 +12,9 @@
 ## User entry points
 
 - `npx cdn-security init --platform aws|cloudflare --profile strict|balanced|permissive [--force]`
-- `--archetype <name>` instead of `--profile` copies `policy/archetypes/<name>.yml`. Not driven here.
-- `init` with no starter flags shows an interactive picker. Without a TTY it exits 1 with `[ERROR] Interactive init requires a TTY. Use --guided, --profile, or --archetype with --platform for non-interactive setup.`
-- Guided mode (`--guided` or any guided flag such as `--app-shape`) writes only `policy/security.yml` (plus `wrangler.toml` for Cloudflare) and runs without prompts when `--platform` is given. Not driven here.
+- `--archetype <name>` instead of `--profile` copies `policy/archetypes/<name>.yml`. With or without a TTY, `init --platform cloudflare --archetype spa-static-site` exits 0 and writes `policy/security.yml`, `policy/archetypes/spa-static-site.yml` and `wrangler.toml`. Not driven by the script.
+- `init` with no starter flags tries to open an interactive picker. With a TTY it fails (see the product gap under Gotchas). Without a TTY it exits 1 with `[ERROR] Interactive init requires a TTY. Use --guided, --profile, or --archetype with --platform for non-interactive setup.`
+- Guided mode (`--guided` or any guided flag such as `--app-shape`) works only without a TTY; with a TTY it fails like the picker. Without a TTY, `init --platform aws --guided </dev/null` exits 0 and writes only `policy/security.yml`. `init --platform cloudflare --guided </dev/null` exits 1 with `[ERROR] Guided Cloudflare rate limits use 300 seconds. Explicitly choose --cloudflare-rate-limit-plan business, or author a Free policy with a chosen threshold and period 10 (docs/cloudflare-waf-parity.md). No plan is inferred.`; adding `--cloudflare-rate-limit-plan business` makes it exit 0 and write `policy/security.yml` and `wrangler.toml`. Not driven by the script.
 
 ## Verification procedure
 
@@ -36,5 +36,6 @@ SUMMARY: 6 pass, 0 fail, 0 skip
 
 ## Gotchas
 
-- There is no `--non-interactive` or `--yes` option. Passing `--platform` and `--profile` is enough to skip prompts.
-- Never run `init` in the repository root. There it exits 1, because the starter file `policy/profiles/<profile>.yml` is tracked (an empty `policy/profiles/` directory does not block). With `--force` it overwrites the tracked `policy/profiles/balanced.yml` and writes `wrangler.toml` and the gitignored `policy/security.yml`. `init --guided` checks only `policy/security.yml`, so in the repository root it writes that file even without `--force`.
+- There is no `--non-interactive` or `--yes` option. Passing `--platform` with `--profile` or `--archetype` skips prompts, with or without a TTY.
+- Never run `init` in the repository root. There it exits 1, because the starter file `policy/profiles/<profile>.yml` is tracked (an empty `policy/profiles/` directory does not block). With `--force` it overwrites the tracked `policy/profiles/balanced.yml` and writes `wrangler.toml` and the gitignored `policy/security.yml`. `init --guided` checks only `policy/security.yml`, so in the repository root (run without a TTY) it writes that file even without `--force`.
+- Known product gap (reported, not fixed): with a TTY, `node bin/cli.js init` and `node bin/cli.js init --platform aws --guided` (also `--platform cloudflare --guided --cloudflare-rate-limit-plan business`) exit 1 with `UnknownPromptTypeError: Prompt type "list" is not registered. Available prompt types: checkbox, confirm, editor, expand, input, number, password, rawlist, search, select` (Node 24.22.1, Inquirer 14.0.2). Reproduce with a pseudo-terminal, for example a small Python `pty.fork()` driver; piping `</dev/null` takes the non-TTY path and hides it.
