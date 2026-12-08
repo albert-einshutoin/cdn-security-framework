@@ -12,7 +12,9 @@
 ## User entry points
 
 - `npx cdn-security init --platform aws|cloudflare --profile strict|balanced|permissive [--force]`
-- Guided mode (`init` without flags) prompts interactively and is not driven here.
+- `--archetype <name>` instead of `--profile` copies `policy/archetypes/<name>.yml`. Not driven here.
+- `init` with no starter flags shows an interactive picker. Without a TTY it exits 1 with `[ERROR] Interactive init requires a TTY. Use --guided, --profile, or --archetype with --platform for non-interactive setup.`
+- Guided mode (`--guided` or any guided flag such as `--app-shape`) writes only `policy/security.yml` (plus `wrangler.toml` for Cloudflare) and runs without prompts when `--platform` is given. Not driven here.
 
 ## Verification procedure
 
@@ -35,4 +37,4 @@ SUMMARY: 6 pass, 0 fail, 0 skip
 ## Gotchas
 
 - There is no `--non-interactive` or `--yes` option. Passing `--platform` and `--profile` is enough to skip prompts.
-- Never run `init` in the repository root. There it exits 1, because `policy/profiles/` exists. With `--force` it overwrites the tracked `policy/profiles/balanced.yml` and writes `wrangler.toml` and the gitignored `policy/security.yml`.
+- Never run `init` in the repository root. There it exits 1, because the starter file `policy/profiles/<profile>.yml` is tracked (an empty `policy/profiles/` directory does not block). With `--force` it overwrites the tracked `policy/profiles/balanced.yml` and writes `wrangler.toml` and the gitignored `policy/security.yml`. `init --guided` checks only `policy/security.yml`, so in the repository root it writes that file even without `--force`.

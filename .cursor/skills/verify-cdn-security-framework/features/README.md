@@ -34,7 +34,7 @@ Each feature file has an H1 title, one behavior paragraph, sub-features, user en
 ## Not covered
 
 - Deploying to real CloudFront or Cloudflare, and Terraform apply of the generated `infra/*.tf.json`
-- `npm run test:all`-only suites outside `verify-suites.sh`, benchmarks, `advisory check` (needs network), and the opt-in auth/cache model gate in AGENTS.md
+- npm suites outside `verify-suites.sh`, such as `test:impact-smoke` (neither `test:ci` nor `test:all` runs it), benchmarks, `advisory check` (needs network), and the opt-in auth/cache model gate in AGENTS.md
 - Release and publish workflows
 
 ## Maintenance

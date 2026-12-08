@@ -8,7 +8,7 @@
 exec node --input-type=module - "$@" <<'JS'
 // Expectations come from policy/base.yml: methods GET/HEAD/POST, path traversal
 // blocked, /admin gated by header x-edge-token = EDGE_ADMIN_TOKEN, nosniff + HSTS
-// on every response, Server header stripped. Prints one PASS/FAIL line per check.
+// on responses from the origin, Server header stripped. Prints one PASS/FAIL line per check.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
