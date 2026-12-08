@@ -1,6 +1,6 @@
 # Doctor
 
-`doctor` checks the environment and the policy before a build: `node_version`, `policy_exists`, `policy_parses`, `policy_schema_version`, `env_vars_referenced_by_policy`, `dist_edge_writable`, `dist_infra_writable` and `npm_dependencies`. It prints one line per check, ends with `[doctor] all checks passed.` or `[doctor] N failing check(s). See above.`, and exits 0 or 1. `--report <path>` writes JSON with `exitCode` and `checks[{name,status,detail}]`.
+`doctor` checks the environment and the policy before a build: `node_version`, `policy_exists`, `policy_parses`, `policy_schema_version`, `env_vars_referenced_by_policy`, `dist_edge_writable`, `dist_infra_writable` and `npm_dependencies`. It prints one line per check, ends with `[doctor] all checks passed.`, `[doctor] N failing check(s). See above.` or (with `--strict` and warnings) `[doctor] strict mode failed because N warning check(s) were reported.`, and exits 0 or 1. `--report <path>` writes JSON with `exitCode` and `checks[{name,status,detail}]`.
 
 ## Sub-features
 
@@ -32,4 +32,4 @@ SUMMARY: 4 pass, 0 fail, 0 skip
 
 - Without `--report` or `--no-report`, doctor writes `doctor-report.json` in the current directory (gitignored). The script writes the report under `$VERIFY_DIR`.
 - `doctor` is not read-only. The `dist_edge_writable` and `dist_infra_writable` checks create `dist/edge/` and `dist/infra/` under the current directory when they are missing, and delete only their probe files. Both paths are gitignored, and `git clean -fdX -- dist` removes them.
-- Failing checks go to stderr. Passing, warning and skipped checks go to stdout. The summary line goes to stdout on success and to stderr on failure, so `doctor --no-report | tail -1` shows it only when every check passes.
+- Failing checks go to stderr. Passing, warning and skipped checks go to stdout. The summary line goes to stdout when no check fails, warnings included: with npm off `PATH` (`PATH=/usr/bin:/bin /abs/path/node bin/cli.js doctor --no-report`) stdout shows `[WARN ] npm_dependencies: Could not run \`npm ls\` ...` then `[doctor] all checks passed.`, exit 0, so `doctor --no-report | tail -1` prints the summary. When a check fails it goes to stderr (`[doctor] 1 failing check(s). See above.`, exit 1) and `doctor --no-report 2>/dev/null | tail -1` prints the last stdout check line instead. With `--strict`, a warning makes doctor exit 1 with `[doctor] strict mode failed because 1 warning check(s) were reported.` on stderr.
