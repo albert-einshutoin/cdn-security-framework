@@ -1,6 +1,6 @@
 # Edge build
 
-`build --target aws|cloudflare --policy <policy> --out-dir <dir>` compiles a policy into edge code and WAF Terraform JSON. The generated code enforces the policy on each request. For `policy/base.yml` that means GET/HEAD/POST only, path traversal rejected, `/admin` gated by header `x-edge-token` equal to `EDGE_ADMIN_TOKEN`, `nosniff` and HSTS on every response, and the `Server` header stripped. Cloudflare WAF parity fails closed when a policy relies on approximate mappings.
+`build --target aws|cloudflare --policy <policy> --out-dir <dir>` compiles a policy into edge code and WAF Terraform JSON. The generated code enforces the policy on each request. For `policy/base.yml` that means GET/HEAD/POST only, path traversal rejected, `/admin` gated by header `x-edge-token` equal to `EDGE_ADMIN_TOKEN`, `nosniff` and HSTS on responses that come back from the origin, and the `Server` header stripped. Responses the edge code generates itself (405, 400, 401) carry neither header. Cloudflare WAF parity fails closed when a policy relies on approximate mappings.
 
 ## Sub-features
 
@@ -48,7 +48,7 @@ SUMMARY: 19 pass, 0 fail, 0 skip
 
 ## Gotchas
 
-- `policy/base.yml` does not need `--allow-waf-approximation`. The balanced, strict and permissive profiles do.
+- `policy/base.yml` does not need `--allow-waf-approximation`. The balanced and strict profiles do. `permissive.yml` has no `firewall` block and builds without it.
 - The Cloudflare WAF output is `infra/cloudflare-waf.tf.json`. There is no `dist/waf/` directory.
 - `base.yml` sets no `X-Frame-Options`. It uses CSP `frame-ancestors`. CloudFront header names are lowercase.
 - The gate header is `x-edge-token`, not `Authorization`. A Bearer token on `/admin` gets 401.

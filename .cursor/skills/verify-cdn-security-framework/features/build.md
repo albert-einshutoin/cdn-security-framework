@@ -12,7 +12,7 @@
 
 - `npm run build:ts` (also run by `npm ci` through `prepare`)
 - `npm run typecheck`
-- `CDN_SECURITY_TS_READY=1` makes `build:ts` exit 0 without compiling. Other npm scripts set it after their own build.
+- `CDN_SECURITY_TS_READY=1` makes `build:ts` exit 0 without compiling. Only `test:ci` sets it, after its own build, so the nested `build:ts` calls in `test:ci:rest` skip.
 
 ## Verification procedure
 
