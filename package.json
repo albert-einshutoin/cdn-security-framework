@@ -205,7 +205,7 @@
     "@types/js-yaml": "^4.0.9",
     "c8": "^11.0.0",
     "json-schema-to-typescript": "^15.0.4",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.2",
     "workerd": "1.20261012.1"
   }
 }

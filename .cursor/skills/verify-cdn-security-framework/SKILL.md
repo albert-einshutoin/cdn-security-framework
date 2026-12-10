@@ -13,7 +13,7 @@ The framework is a build-time CLI. There is no service to keep running.
 
 **Prerequisites**
 
-- Node.js 20.17.0 or newer (`engines` in package.json), npm, git, bash
+- Node.js `^22.12.0 || ^24.0.0 || >=26.0.0` for development and verification, npm, git, bash. This is the `engines` range of the locked `vitest`, which `npm run test:ci` needs. It is separate from the published package's consumer range (`engines` in package.json, `>=20.17.0`), which the product's `doctor` command checks and the `package-consumer` CI rows cover.
 - npm registry access for `npm ci`, `npm run test:ci` and `npm run test:release-matrix`. `test:ci` starts with `npm audit --audit-level=high`, and both suites run `test:package`, which installs the packed tarball with `npm install`. Without the registry those two suites fail and `verify-suites.sh` says `npm could not reach the npm registry`. Every other check runs offline. `workerd`, `esbuild`, `typescript` and `js-yaml` come from `node_modules`.
 
 **Set up a run** (from the repository root):
@@ -37,7 +37,7 @@ Checks before a run. They change no tracked file. `doctor` creates `dist/edge/` 
 ```bash
 (
 export TMPDIR="$VERIFY_DIR/tmp"                   # this subshell only
-node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>20||(a===20&&b>=17)?0:1)' && echo node-ok
+node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit((a===22&&b>=12)||a===24||a>=26?0:1)' && echo node-ok   # dev range, see Prerequisites
 git rev-parse --show-toplevel                     # works in clones and worktrees
 [ -d node_modules ] && echo deps-ok
 node bin/cli.js --version                         # same as package.json "version"
