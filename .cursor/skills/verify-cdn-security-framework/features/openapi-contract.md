@@ -6,7 +6,7 @@
 
 - `openapi-inspect`: `examples/openapi/openapi.yaml` has 5 operations
 - `openapi-generate`: `--profile balanced --out candidate.yml` writes `candidate.yml` and `candidate.meta.json`, and the candidate lints clean
-- `contract-findings`: the balanced candidate allows POST on GET-only routes, so `contract diff` reports `SC-EXPOSURE-001` ("Policy allows undeclared methods on a declared route") with `actual.extraMethods: ["POST"]` on `/health` and exits 1
+- `contract-findings`: the candidate sets one `allow_methods` list for every route from all the methods the spec declares (`GET`, `POST`), so it allows POST on GET-only routes. `contract diff` therefore reports `SC-EXPOSURE-001` ("Policy allows undeclared methods on a declared route") with `actual.extraMethods: ["POST"]` on `/health` and exits 1
 - `contract-usage`: a missing `--target` exits 2
 
 ## User entry points
@@ -14,7 +14,7 @@
 - `npx cdn-security openapi inspect --input <spec>`
 - `npx cdn-security openapi generate-policy --input <spec> --profile <name> --out <candidate.yml>`
 - `npx cdn-security contract diff --openapi <spec> --policy <policy> --target aws|cloudflare [--format text|json|sarif|github-summary] [--fail-on error|warning|never]`
-- `npm run test:drift` runs the repo's own drift fixtures (in `test:ci`)
+- `npm run test:drift` compares compiled edge and infra output with `tests/golden/` (in `test:ci`). It does not exercise OpenAPI or `contract diff`.
 
 ## Verification procedure
 

@@ -43,7 +43,7 @@ SUMMARY: 14 pass, 0 fail, 0 skip
 
 ## Known failures
 
-None. On main `da409c9`, `npm run test:vitest` reported `Test Files 60 passed (60)` and `Tests 1187 passed (1187)`, and `npm run test:ci` exited 0 (measured 2026-12-07).
+None. On main `d627ef2`, all 12 suites passed in about 5 minutes, `npm run test:vitest` reported `Test Files 60 passed (60)` and `Tests 1187 passed (1187)`, and `npm run test:ci` exited 0 (measured 2026-12-08).
 
 ## Gotchas
 

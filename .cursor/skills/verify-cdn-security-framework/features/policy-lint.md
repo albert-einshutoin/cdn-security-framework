@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `lint-shipped`: every shipped policy passes
+- `lint-shipped`: every policy `lint:policy:ci` covers passes
 - `lint-reject`: a `policy/base.yml` copy with an unknown root key fails with exit 1 and names the key
 
 ## User entry points
@@ -26,9 +26,16 @@ PASS: a base.yml copy with an unknown root key fails lint with exit 1 naming inv
 SUMMARY: 2 pass, 0 fail, 0 skip
 ```
 
-The rejected copy prints `Schema validation failed: (root) must NOT have additional properties (property "invalid_key")`.
+The rejected copy prints this on stderr (stdout is empty), after a `Policy lint warnings:` block that `base.yml` itself triggers:
+
+```
+Policy lint failed: <path>/invalid.yml
+Schema validation failed:
+  - (root) must NOT have additional properties (property "invalid_key")
+```
 
 ## Gotchas
 
 - The message starts with a capital `S`. Match it case-sensitively as `Schema validation failed`.
+- `lint:policy:ci` does not lint `policy/archetypes/cloudflare-free-static-site.yml`. Run `node scripts/policy-lint.js` on it by hand to cover it.
 - `lint:policy` runs `build:ts` first, so it takes about 10 seconds.

@@ -139,4 +139,5 @@ See [features/README.md](./features/README.md):
 - **`run from the repository root after npm run build:ts`**: `cd "$(git rev-parse --show-toplevel)"`, then build.
 - **`--out` / input path outside the workspace**: `openapi` and `contract` only accept paths inside `--workspace-root` (default `.`). The script copies the example into its output directory and runs there.
 - **`Cannot find module .../bin/cli.js` inside a suite**: something removed the build output during the run. Do not run two suites or a build in the same checkout at once.
+- **`... leave(s) the working tree clean` FAILs listing files you changed**: the clean-tree checks compare against `HEAD`, so any uncommitted edit, including one to this skill, fails them. Commit or set the edit aside before driving.
 - **npm 11 skips install scripts for `esbuild`, `fsevents`, `workerd`**: the packages still work (`npx workerd --version`). No action needed.
