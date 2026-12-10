@@ -255,15 +255,7 @@ export interface CDNSecurityFrameworkPolicy {
      */
     clear_site_data_types?: ("cache" | "cookies" | "storage" | "executionContexts" | "*")[];
     cors?: {
-      allow_origins?: string[];
-      allow_methods?: string[];
-      allow_headers?: string[];
-      expose_headers?: string[];
-      allow_credentials?: boolean;
-      /**
-       * CORS preflight cache duration in seconds. Most browsers cap this at 86400 (Chrome) or 7200 (Firefox).
-       */
-      max_age?: number;
+      [k: string]: unknown;
     };
     cookie_attributes?: {
       secure?: boolean;
@@ -770,30 +762,7 @@ export interface CDNSecurityFrameworkPolicy {
      * Origin authentication injected by the edge runtime. `custom_header` forwards a static shared-secret header. `hmac_signature` signs method/path/query/body-hash/timestamp/nonce components with HMAC-SHA256 and emits derived headers under `header_prefix`. Secret values are always referenced by env var name only. See docs/origin-auth.md.
      */
     auth?: {
-      type: "custom_header" | "hmac_signature";
-      header?: string;
-      secret_env?: string;
-      /**
-       * Header prefix for HMAC origin-auth headers. The runtime emits `<prefix>-Timestamp`, `<prefix>-Nonce`, optional `<prefix>-Body-SHA256`, and `<prefix>-Signature`.
-       */
-      header_prefix?: string;
-      /**
-       * Maximum timestamp age the origin should accept when verifying the generated HMAC signature.
-       */
-      timestamp_tolerance_seconds?: number;
-      /**
-       * When true, body-readable runtimes hash the request body and include the hex SHA-256 in both canonical signing input and `<prefix>-Body-SHA256`.
-       */
-      include_body_hash?: boolean;
-      /**
-       * Canonical components included in the HMAC input, in order. Defaults to method, path, query, body, timestamp, nonce. Custom lists must include timestamp and nonce so replay headers are bound to the signature.
-       *
-       * @minItems 1
-       */
-      signed_components?: [
-        "method" | "path" | "query" | "body" | "timestamp" | "nonce",
-        ...("method" | "path" | "query" | "body" | "timestamp" | "nonce")[]
-      ];
+      [k: string]: unknown;
     };
     timeout?: {
       /**
