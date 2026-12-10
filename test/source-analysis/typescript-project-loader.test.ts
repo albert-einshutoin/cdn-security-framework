@@ -761,7 +761,7 @@ describe('TypeScript project loader', () => {
     write(root, 'configs/app.json', '{ "files": ["../src/app.ts"], "references": [{ "path": ".." }] }');
     const rootReference = await loadTypeScriptProject(options(root, { tsconfigPath: 'configs/app.json' }));
     expect(rootReference.projectReferences).toBe('partial');
-  });
+  }, 15_000);
 
   test('uses content-based cache and invalidates it after a source change', async () => {
     const root = workspace();

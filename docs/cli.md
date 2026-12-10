@@ -4,6 +4,8 @@
 
 `cdn-security` is the single entry point that scaffolds policy, compiles it to edge runtime code, emits infra config, and runs diagnostics.
 
+For minimal YAML examples and trust boundaries, see [Policy Security Controls](security-controls.md).
+
 First follow [candidate installation in an empty consumer](quickstart.md). Published1.4.0 and the schema2 candidate differ. Any `npx` notation below assumes an already installed local binary, not registry fallback. First-run examples use explicit `./node_modules/.bin/cdn-security`.
 
 ```bash
@@ -110,7 +112,7 @@ npx cdn-security openapi generate-policy \
   never guessed or approximated.
 - Optional `--package-json` and `--package-lock` must be supplied together.
   `--deployment self-hosted|static-export|unknown` describes the Next.js origin
-  (default `unknown`). Initial coverage is CVE-2025-29927 only; uncertain version
+  (default `unknown`). The catalog generates a guard for CVE-2025-29927 and diagnoses five additional Next.js GHSA entries; uncertain version
   or deployment analysis stops generation. See [version-aware candidates](openapi-policy-candidates.md#version-aware-nextjs-virtual-patch).
 
 See the [OpenAPI integration guide](openapi-integration.md) for the runnable
@@ -127,7 +129,9 @@ npx cdn-security advisory check \
 The command resolves a direct production `next` version from npm lockfile v2/v3,
 then queries public GitHub-reviewed npm advisories for that version. JSON records
 the check time, input digests, version, GHSA/CVE IDs, and
-`mitigation-candidate-available`, `unassessed`, or `not-applicable`. A candidate
+`mitigation-candidate-available`, `unassessed`, `unknown`, `upgrade-required`, or
+`not-applicable`. Separate `catalogFindings` retain curated vendor diagnostics;
+unresolved entries require action even when the reviewed feed is empty. A candidate
 does not prove deployment. Exit `0` means no actionable advisory within this
 limited check, `2` means action is needed, and `1` means input, deployment, or
 feed coverage could not be established. No direct production `next` declaration
@@ -220,7 +224,34 @@ npx cdn-security analyze --input /path/to/monitor.jsonl
 npx cdn-security analyze --input /path/to/monitor.jsonl --min-count 3 --top 10 --json
 ```
 
-`analyze` reads JSONL without modifying the input. It groups valid records by route/reason and surfaces low-frequency block candidates; it does not decide whether a policy is safe or apply changes.
+With `--format monitor` (the default), `analyze` reads JSONL without modifying the input. It groups valid records by route/reason and surfaces low-frequency block candidates; it does not decide whether a policy is safe or apply changes. The following monitor contract is separate from the explicit synthetic Cloudflare format below. An unsupported format fails without a fallback.
+
+### Bundled synthetic monitor sample
+
+The [28-record sample](../examples/sample-monitor.jsonl) uses this existing default monitor input contract. In an installed consumer:
+
+```bash
+./node_modules/.bin/cdn-security analyze --input node_modules/cdn-security-framework/examples/sample-monitor.jsonl --min-count 3 --top 10
+./node_modules/.bin/cdn-security analyze --input node_modules/cdn-security-framework/examples/sample-monitor.jsonl --min-count 3 --top 10 --json
+```
+
+In this repository checkout, use `node bin/cli.js` and `--input examples/sample-monitor.jsonl` instead. Both commands exit0. The JSON report has `summary.inputStatus=complete`, 28 parsed/analyzed records, 0 rejected records/diagnostics, 12 block records and 8 monitor records; text reports the same counts. The other 8 are explicit `allow` events, normalized to `pass`; their omitted status does not imply an HTTP status.
+
+With the inclusive upper threshold `--min-count 3`, the five candidates appear in this order:
+
+| Policy route | Reason | Block count |
+| --- | --- | --- |
+| `/login` | Unauthorized | 1 |
+| `/search` | URI Too Long | 1 |
+| `/upload` | Host Not Allowed | 1 |
+| `/legacy-api` | Method Not Allowed | 2 |
+| `/internal` | Missing user-agent | 3 |
+
+`/admin` has 4 block records and is excluded by this threshold. Monitor-only `/checkout` is not a block candidate. Reason/route groups include all valid events, so their totals are not block-only counts.
+
+All timestamps, route/target labels and events are synthetic; the file contains no real IP, cookie, token or credential. The declared `policy_route`/`target` labels illustrate grouping, not trusted deployment attribution. These are log records, not unique requests, a defense percentage or proof that a monitor check was enforced. Monitor status records a check result, not necessarily the final HTTP outcome; authentication can still fail closed. Candidates require human review and never authorize allowlist changes or automatic apply. This fixture does not implement the planned Canonical Event/Reason registry or complete the broader Runtime Evidence workstream, and is separate from `sample-cloudflare-events.jsonl`.
+
+### Default monitor input contract
 
 - `--input`: required JSONL file path.
 - `--min-count`: inclusive upper count threshold for block candidates (default `5`, rounded down).
@@ -266,6 +297,37 @@ Exit 0 means input processing completed; it is not a security approval. Nonzero 
 
 Each rejected line produces one diagnostic: JSON/object and record selection first, then event type/known value/agreement, containers (`request`, then `httpRequest`), string fields in the table order, and status. Fatal errors emit no report (stdout empty), exit 1, and a fixed stderr line: `[ERROR] ANALYZE_INPUT_NOT_FOUND`, `[ERROR] ANALYZE_INPUT_READ_FAILED`, or `[ERROR] ANALYZE_ARGUMENT_INVALID` (including missing/unknown options). `analyze --help` retains normal help and exit 0.
 
+### Synthetic Cloudflare Events
+
+From a built checkout (or the installed package directory), run the packaged synthetic example:
+
+```bash
+node bin/cli.js analyze --format cloudflare-events --input examples/sample-cloudflare-events.jsonl --top 10 --json
+node bin/cli.js analyze --format cloudflare-events --input examples/sample-cloudflare-events.jsonl --top 10
+```
+
+This example contains one header and 28 synthetic events, including partial sampling and UNKNOWN cases, so both commands intentionally exit 1 with `[WARN] ANALYZE_INPUT_PARTIAL` while emitting a report. It contains no real traffic, IP, cookie or credential. This is a bounded normalized fixture format, not a Cloudflare REST export or live acquisition adapter.
+
+The first nonblank JSONL line is the exact `version: 1`, `scope: "synthetic-cloudflare-events"` header. Its other required fields are `sourceSha256` (declared source identity, lowercase 64-hex or null), `capturedAtMs`, `period: {fromMs,toMs}` (safe millisecond integers from 0 through 8.64×10^15, or null), `sampling: {kind,rate}` and `missing`. `kind` is `none` (rate must be 1), `sampled`, or `unknown`; a rate is null or greater than 0 and at most 1. `missing` is a unique subset of `events`, `period`, `sampling`, `attribution`, `rule-source`. Source identity and capture time are declarations, not provider attestation. The report separately hashes the actual input bytes.
+
+Every event has exactly `observedAtMs`, `source` (`waf`, `http`, `unknown`), `action` (`block`, `allow`, `skip`, `challenge`, `log`, `unknown`), `status` (100–599 integer or null), `path` (literal absolute path, optionally query/fragment, or null), `ruleSource` (`custom-waf`, `managed-waf`, `rate-limit`, `http`, `unknown`), `ruleIdSha256`, `policyRouteSha256` (64-hex or null) and `attribution` (`declared`, `ambiguous`, `unmatched`, `unknown`). Attribution remains a declaration; even a complete mapping is marked `ATTRIBUTION_NOT_ATTESTED`. Source/action/rule/attribution identifiers are lowercase ASCII letters/hyphens of at most 32 characters. Well-formed unknown values become fixed UNKNOWN diagnostics; invalid known structure, types, times, hashes or extra fields are fatal errors.
+
+Limits are 1 MiB UTF-8 input, 8 KiB per physical line including leading UTF-8 BOM bytes and whitespace-only lines (excluding CRLF/LF), 1,000 events, paths of at most 2,048 UTF-8 bytes, and integer `--top` 1–100 (default 20). Only regular files are read, with a byte cap. `--min-count` is not applicable and an explicit value is rejected. Empty input/event inventory remains `empty`; unsupported versions remain `unknown` without interpreting version-1 event bodies. Malformed UTF-8/JSON/shape or exceeded limits stop the whole import, emit no report, and exit 1 with a fixed `ANALYZE_CLOUDFLARE_*` error. No raw input is echoed. Known observations with missing header metadata or some UNKNOWN events produce `partial`; all UNKNOWN observations produce `unknown`. Non-complete reports exit 1 (`[WARN] ANALYZE_INPUT_PARTIAL`, `[ERROR] ANALYZE_INPUT_UNKNOWN`, or `[WARN] ANALYZE_INPUT_EMPTY`); a complete supported import exits 0. Neither exit 0 nor a report is a security approval.
+
+`observed` action/status/time and opaque path/rule identities are separate from `inference`:
+
+When attribution is `unknown`/`ambiguous`, a declared mapping is incomplete, or ruleSource is `unknown`, that metadata axis stays UNKNOWN with fixed reasons and the import is `partial` with exit 1. It cannot become `complete`. Independently supported HTTP 200/404 observations and sensitive-path review candidates remain available despite missing attribution; they do not prove content or effectiveness. `unknownEvents` counts UNKNOWN observation classifications, not all missing metadata. Even with no header reasons and zero unknownEvents, unresolved event metadata makes the import partial.
+
+| Classification | Meaning and limit |
+| --- | --- |
+| `WAF_BLOCK_REPORTED` | A supported WAF-source block is reported; its effectiveness is not proved. |
+| `HTTP_404_NOT_SERVED` | The event reports 404; this does not establish WAF blocking or resource absence everywhere. |
+| `HTTP_200_REPORTED` | A literal ordinary path reports 200; content and safety are unknown. |
+| `REVIEW_SENSITIVE_PATH_200` | A literal `.env`, `.git`, `wp-config.php`, credentials or `id_rsa` path, including common suffixed backups, reports 200; inspect content separately, without concluding disclosure. |
+| `UNKNOWN` | Unsupported actions/paths, incomplete time scope, out-of-period observations or conflicting evidence. Encoded/dot-segment routing is not interpreted. |
+
+Only sensitive-path 200 observations become review candidates, in input order up to `--top`; total and omitted counts are explicit. The output omits raw path/query/fragment, IP, body, cookie and credential values. Path hashes cover the literal path before query/fragment; they are identifiers, not encryption. Period, sampling, missing fields, minimized rule source and declared attribution remain visible in JSON. Text gives safe aggregate counts, header reasons, the set of fixed event reasons, and candidate hashes. Event counts are never request counts or a denominator for a defense percentage. Content, WAF effectiveness and security verdict remain UNKNOWN; `mode` is `review-only` and `automaticApply` is false. This does not complete the broader runtime registry, 100k streaming, pilot or live deployment workstreams.
+
 ## `emit-waf`
 
 ```bash
@@ -302,12 +364,15 @@ Checks run, in order:
 | `node_version` | Node < 20.17.0. |
 | `policy_exists` | Neither `policy/security.yml` nor `policy/base.yml` is found. |
 | `policy_parses` | YAML parse error or non-object top-level value. |
-| `policy_schema_version` | `version` field missing, or does not match the CLI's supported schema (currently v1). |
+| `policy_schema_version` | `version` field missing, or does not match the CLI's supported schema (currently v2). |
 | `env_vars_referenced_by_policy` | Any env var referenced by `routes[].auth_gate.{token_env,credentials_env,secret_env}` or `origin.auth.secret_env` is unset or empty. CloudFront Functions cannot read env at runtime, so these are baked into the build artifact — missing values produce a silent auth bypass. |
 | `dist_edge_writable` | Cannot create or write files under `dist/edge/`. |
+| `dist_infra_writable` | Cannot create or write files under `dist/infra/`. |
 | `npm_dependencies` | `npm ls --depth=0 --json` reports `problems[]` (missing / invalid peer / unmet dep). `warn` (not fail) when npm is absent. |
 
 Exit code is `0` when no check has status `fail`, else `1`. With `--strict`, warning checks also fail the command. Report is written to `doctor-report.json` by default — useful for CI capture.
+
+The two output checks create missing directories, then exclusively create, write and remove a unique probe file in each directory. Existing files and probe symlinks are preserved. A probe creation, write or cleanup failure fails the corresponding check; the output directories remain available for subsequent builds.
 
 ### Example CI usage
 

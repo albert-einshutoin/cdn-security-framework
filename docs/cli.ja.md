@@ -2,6 +2,8 @@
 
 > **言語:** [English](./cli.md) · 日本語
 
+最小YAML例と信頼境界は[PolicyのSecurity Controls](security-controls.ja.md)を参照してください。
+
 `cdn-security` はポリシーのスキャフォールド、エッジランタイムへのコンパイル、インフラ設定の生成、環境診断までを担う単一のエントリーポイントです。
 
 このreferenceの前に[空consumerへの候補導入](quickstart.ja.md)を行ってください。公開1.4.0とschema2候補は別です。以下の`npx`表記は導入済みlocal binaryの実行を前提とし、未導入状態でregistry fallbackを使いません。初回導入例は明示的な`./node_modules/.bin/cdn-security`を使います。
@@ -95,7 +97,7 @@ JSON出力は[`openapi-inspection-v1.schema.json`](../schemas/openapi-inspection
 
 任意の`--package-json`と`--package-lock`は必ず対で指定します。
 `--deployment self-hosted|static-export|unknown`はNext.js originの実行方式
-（既定`unknown`）です。初期対応はCVE-2025-29927だけで、版や実行方式が
+（既定`unknown`）です。catalogはCVE-2025-29927のguardを生成し、追加5件のNext.js GHSAを診断します。版や実行方式が
 確定しなければ生成を止めます。[バージョン別Candidate](openapi-policy-candidates.ja.md#nextjsのバージョンに応じた仮想パッチ)を参照してください。
 
 ```bash
@@ -126,7 +128,9 @@ npx cdn-security advisory check \
 
 直接の本番用`next`をnpm lockfile v2/v3から確定し、GitHubの公開・審査済みnpm
 advisoryをその版で照会します。JSONには照会時刻、入力digest、版、GHSA/CVE ID、
-`mitigation-candidate-available` / `unassessed` / `not-applicable`を記録します。
+`mitigation-candidate-available` / `unassessed` / `unknown` / `upgrade-required` /
+`not-applicable`を記録します。別の`catalogFindings`にvendorの診断を保持し、
+審査済みfeedが空でも未解決項目があれば対応が必要です。
 候補は配備済みの証明ではありません。終了コード`0`はこの限定した照会で対応対象なし、
 `2`は対応が必要、`1`は入力・実行方式・feedを確定できない失敗です。直接の本番用
 `next`宣言がない場合も`not-declared`のJSONと終了コード`1`になります。
@@ -212,12 +216,39 @@ npx cdn-security analyze --input /path/to/monitor.jsonl
 npx cdn-security analyze --input /path/to/monitor.jsonl --min-count 3 --top 10 --json
 ```
 
-`analyze` はJSONLを変更せずに読み取り、有効recordをroute/reason別に集計して低頻度block候補を抽出します。ポリシーの安全性判定や変更の適用は行いません。
+既定の`--format monitor`では、`analyze` はJSONLを変更せずに読み取り、有効recordをroute/reason別に集計して低頻度block候補を抽出します。ポリシーの安全性判定や変更の適用は行いません。以下のmonitor契約と、後述する明示的な合成Cloudflare形式は別です。未知形式はfallbackせずエラーにします。
 
 - `--input`: JSONLファイルパス（必須）。
 - `--min-count`: block候補の件数の上限しきい値（以下を採用、既定`5`、小数切捨て）。
 - `--top`: 候補数と候補ごとのsample数の上限（既定`20`、小数切捨て）。
 - `--json`: stdoutへ末尾改行付き単一JSON文書。指定しなければtext report。
+
+### 同梱の合成monitorサンプル
+
+[28 recordのサンプル](../examples/sample-monitor.jsonl)は既存の既定monitor入力契約を使います。導入済みconsumerでは次を実行できます。
+
+```bash
+./node_modules/.bin/cdn-security analyze --input node_modules/cdn-security-framework/examples/sample-monitor.jsonl --min-count 3 --top 10
+./node_modules/.bin/cdn-security analyze --input node_modules/cdn-security-framework/examples/sample-monitor.jsonl --min-count 3 --top 10 --json
+```
+
+repo checkoutでは`node bin/cli.js`と`--input examples/sample-monitor.jsonl`に置き換えます。両commandはexit0です。JSON reportは`summary.inputStatus=complete`、parsed/analyzed 28件、拒否・診断0件、block 12件・monitor 8件で、textも同じ件数を示します。残り8件は明示的な`allow`で、`pass`へ正規化されます。省略されたstatusからHTTP statusを推定しません。
+
+`--min-count 3`は件数の上限を含むため、候補5件は次の順になります。
+
+| Policy route | 理由 | block件数 |
+| --- | --- | --- |
+| `/login` | Unauthorized | 1 |
+| `/search` | URI Too Long | 1 |
+| `/upload` | Host Not Allowed | 1 |
+| `/legacy-api` | Method Not Allowed | 2 |
+| `/internal` | Missing user-agent | 3 |
+
+`/admin`のblockは4件なので、この閾値では除外されます。monitorだけの`/checkout`はblock候補になりません。reason/route集計はすべての有効eventを含み、合計はblockだけの件数ではありません。
+
+時刻・route/targetラベル・eventはすべて合成で、実IP・cookie・token・credentialを含みません。宣言された`policy_route`/`target`は集計の例で、配備先への信頼済みattributionではありません。log record数は一意request数でも防御率でもなく、monitorのcheckが実際にenforceされた証拠にもなりません。monitorのstatusはcheck結果で、最終HTTP結果とは限らず、認証は引き続きfail closedになり得ます。候補は人間のreview用で、allowlist変更や自動applyを許可しません。予定中のCanonical Event/Reason registryやRuntime Evidence全体の完了を意味せず、`sample-cloudflare-events.jsonl`とは別のfixtureです。
+
+### 既定monitor入力契約
 
 非空行は明示的なown propertyの`event`、`eventName`、`outcome`のいずれかを持つobjectである必要があります。前後空白と大文字小文字を正規化し、`allow`/`pass`/`passed`は`pass`、`block`/`blocked`は`block`、`monitor`/`monitoring`/`logged`は`monitor`として扱います。`audit`、`error`、`challenge`、`challenge_report`は意味を保持します。存在するevent aliasはすべて有効で、意味が一致する必要があります。statusだけからeventを推定せず、status 403のchallengeもblockへ変換しません。
 
@@ -258,6 +289,37 @@ exit0は入力処理の完了であり、安全性の合格ではありません
 
 1不正行につき診断は1件です。JSON/objectとrecord選択、eventの型・既知値・一致、container（`request`→`httpRequest`）、上表順の文字列field、statusの順に検証します。fatalではreportを返さずstdoutは空、exit1と固定stderrの`[ERROR] ANALYZE_INPUT_NOT_FOUND`、`[ERROR] ANALYZE_INPUT_READ_FAILED`、`[ERROR] ANALYZE_ARGUMENT_INVALID`（必須/未知optionも対象）のいずれかを返します。`analyze --help`は通常helpとexit0を維持します。
 
+### 合成Cloudflare Events
+
+build済みcheckout、またはinstalled packageのdirectoryから、同梱した合成sampleを実行できます。
+
+```bash
+node bin/cli.js analyze --format cloudflare-events --input examples/sample-cloudflare-events.jsonl --top 10 --json
+node bin/cli.js analyze --format cloudflare-events --input examples/sample-cloudflare-events.jsonl --top 10
+```
+
+sampleはheader 1行と合成event 28件です。部分sampling・UNKNOWN例を含むため、どちらもreportを出しつつ`[WARN] ANALYZE_INPUT_PARTIAL`で意図的にexit 1になります。実traffic・IP・cookie・credentialは含みません。有界な正規化fixture形式であり、Cloudflare REST exportやlive取得adapterではありません。
+
+最初の非空JSONL行は`version: 1`、`scope: "synthetic-cloudflare-events"`のheaderです。他の必須fieldは`sourceSha256`（宣言された取得元identity、英小文字64桁hexまたはnull）、`capturedAtMs`、`period: {fromMs,toMs}`（0〜8.64×10^15の安全なミリ秒整数またはnull）、`sampling: {kind,rate}`、`missing`です。`kind`は`none`（rateは1）、`sampled`、`unknown`、rateはnullまたは0より大きく1以下です。`missing`は`events`、`period`、`sampling`、`attribution`、`rule-source`の重複しない部分集合です。source identityや取得時刻は宣言でありprovider attestationではありません。実入力bytesのhashは別に記録します。
+
+eventは正確に`observedAtMs`、`source`（`waf`/`http`/`unknown`）、`action`（`block`/`allow`/`skip`/`challenge`/`log`/`unknown`）、`status`（100〜599整数またはnull）、`path`（literalな絶対path、query/fragment付き可、またはnull）、`ruleSource`（`custom-waf`/`managed-waf`/`rate-limit`/`http`/`unknown`）、`ruleIdSha256`、`policyRouteSha256`（64桁hexまたはnull）、`attribution`（`declared`/`ambiguous`/`unmatched`/`unknown`）を持ちます。対応付けは宣言のままで、情報が揃っていても`ATTRIBUTION_NOT_ATTESTED`を残します。source/action/rule/attributionは32文字以内の英小文字ASCIIとハイフンからなる識別子です。形式が正しい未知値は固定UNKNOWN診断、不正な既知構造・型・時刻・hash・余分なfieldはErrorです。
+
+上限はUTF-8入力1MiB、先頭UTF-8 BOMのbytesと空白だけの行を含む各物理行8KiB（CRLF/LFを除く）、event 1,000件、path 2,048 UTF-8 bytes、整数`--top` 1〜100（既定20）です。通常ファイルだけをbyte上限付きで読みます。`--min-count`は非対応で、明示指定はエラーです。入力/event集合が空なら`empty`、未対応versionはv1 event本文を解釈せず`unknown`。不正UTF-8/JSON/shapeや上限超過は取込全体を停止し、stdoutなし、固定`ANALYZE_CLOUDFLARE_*`エラーでexit 1にします。raw入力は出しません。header情報の欠落や一部UNKNOWNを含む有効観測は`partial`、すべてUNKNOWNなら`unknown`です。非complete reportはexit 1（`[WARN] ANALYZE_INPUT_PARTIAL`、`[ERROR] ANALYZE_INPUT_UNKNOWN`、`[WARN] ANALYZE_INPUT_EMPTY`）、対応済み入力の処理完了はexit 0です。exit 0やreportは安全承認ではありません。
+
+`observed`のaction/status/time・opaqueなpath/rule identityと、`inference`を分離します。
+
+attributionが`unknown`/`ambiguous`、宣言された対応付けが不完全、またはruleSourceが`unknown`なら、そのmetadata軸をUNKNOWNとして固定理由を保持し、入力を`complete`へ昇格させず`partial`・exit 1にします。既知のHTTP 200/404観測や秘密らしいpathのreview候補は、対応付けの欠落だけを理由に捨てません。これらは効果・内容の証明ではありません。`unknownEvents`は観測分類が`UNKNOWN`の件数であり、metadata欠落をすべて数える値ではありません。header理由が空・unknownEventsが0でも、event側の未解消metadata理由があれば`partial`です。
+
+| 分類 | 意味と限界 |
+| --- | --- |
+| `WAF_BLOCK_REPORTED` | 対応するWAF-source blockの報告。効果の証明ではない。 |
+| `HTTP_404_NOT_SERVED` | 当該eventは404。WAF blockや全環境でのresource不存在を証明しない。 |
+| `HTTP_200_REPORTED` | literalな通常pathで200を報告。内容・安全性はUNKNOWN。 |
+| `REVIEW_SENSITIVE_PATH_200` | literalな`.env`、`.git`、`wp-config.php`、credentials、`id_rsa` pathや一般的なsuffix付きbackupの200。内容を別途確認する候補で、漏洩と断定しない。 |
+| `UNKNOWN` | 未対応action/path、不完全な時間scope、期間外や矛盾した観測。encoded/dot-segment routingは解釈しない。 |
+
+秘密らしいpathの200だけを入力順・`--top`件までreview候補へ出し、総数と省略数を明示します。raw path/query/fragment・IP・body・cookie・credentialを出力しません。path hashはquery/fragmentを除いたliteral pathの識別子で、暗号化ではありません。期間・sampling・欠落・最小化したrule source・宣言されたattributionはJSONへ保持し、textは安全な集計・header理由・event側の固定理由の集合・候補hashを表示します。eventsをrequestsや防御率の分母にしません。content・WAF効果・security verdictはUNKNOWN、`mode`は`review-only`、`automaticApply`はfalseです。より広いruntime registry、100k streaming、pilot、live deployment workstreamの完了を意味しません。
+
 ## `emit-waf`
 
 ```bash
@@ -294,12 +356,15 @@ npx cdn-security doctor --no-report                   # JSON レポートを生�
 | `node_version` | Node < 20.17.0 |
 | `policy_exists` | `policy/security.yml` も `policy/base.yml` も見つからない |
 | `policy_parses` | YAML パースエラー、またはトップレベルがオブジェクトでない |
-| `policy_schema_version` | `version` がない、または CLI が対応するスキーマ（現状 v1）と不一致 |
+| `policy_schema_version` | `version` がない、または CLI が対応するスキーマ（現状 v2）と不一致 |
 | `env_vars_referenced_by_policy` | `routes[].auth_gate.{token_env,credentials_env,secret_env}` や `origin.auth.secret_env` が参照する環境変数のいずれかが未設定 / 空。CloudFront Functions はランタイムで env を読めないため、ビルド時に焼き込みます。空のまま通すと silent auth bypass の原因になります。 |
 | `dist_edge_writable` | `dist/edge/` に書き込めない |
+| `dist_infra_writable` | `dist/infra/` に書き込めない |
 | `npm_dependencies` | `npm ls --depth=0 --json` が `problems[]` を返す。npm 自体がない環境では fail ではなく warn になります。 |
 
 失敗チェックが 1 件もなければ exit `0`、あれば `1`。`--strict` では warn チェックも失敗扱いにします。デフォルトで `doctor-report.json` を書き出すので CI artifact にアップロードできます。
+
+出力先の2つのチェックは、存在しないディレクトリを作り、それぞれ一意のプローブファイルを排他的に作成・書き込み・削除します。既存ファイルやプローブ名のsymlinkを保護します。プローブの作成・書き込み・後片付けに失敗すると該当チェックは失敗し、出力ディレクトリは後続のビルド用に残ります。
 
 ### CI 利用例
 
