@@ -10,6 +10,7 @@
       ],
       "sourceOfTruth": [
         "policy/schema.json",
+        "src/scripts/generate-policy-types.ts",
         "src/scripts/check-generated-types.ts"
       ],
       "reason": "Schema-derived source contract consumed by TypeScript; emitted package copy is not tracked.",

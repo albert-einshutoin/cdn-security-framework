@@ -70,8 +70,8 @@
   "scripts": {
     "prepare": "npm run build:ts",
     "build:ts": "node -e \"if(process.env.CDN_SECURITY_TS_READY==='1')process.exit(0); const {execSync}=require('child_process'); execSync('npx tsc -p tsconfig.json --incremental false',{stdio:'inherit'}); execSync('node scripts/ensure-cli-executable.js',{stdio:'inherit'});\"",
-    "types:gen": "json2ts -i policy/schema.json -o src/types/policy.d.ts --unknownAny",
-    "test:types": "npm run build:ts && node scripts/check-generated-types.js",
+    "types:gen": "npm run build:ts && node scripts/generate-policy-types.js",
+    "test:types": "npm run build:ts && node scripts/check-generated-types.js && tsc -p test/types/tsconfig.json",
     "test:generated-boundary": "npm run build:ts && node scripts/check-generated-boundary.js",
     "test:docs": "npm run build:ts && node scripts/docs-sync-unit-tests.js && node scripts/check-docs-sync.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -204,7 +204,7 @@
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",
     "c8": "^11.0.0",
-    "json-schema-to-typescript": "^15.0.4",
+    "json-schema-to-typescript": "^16.0.0",
     "vitest": "^5.1.2",
     "workerd": "1.20261012.1"
   }
