@@ -33,6 +33,8 @@
 
 ## CI 品質ゲート
 
+ローカル開発と `npm run test:ci` には Node.js `^22.12.0 || ^24.0.0 || >=26.0.0`（ロックされた `vitest` の `engines`）が必要です。公開パッケージ利用者向けの対応範囲（package.json の `engines`、`>=20.17.0`）はこれとは別です。
+
 PR 作成前に、次のチェックがローカルで通ることを確認してください。
 
 1. `npm run lint:policy -- policy/base.yml`

@@ -34,6 +34,10 @@ all changes land through short-lived feature, fix, or docs branches.
 
 ## CI quality gate
 
+Local development and `npm run test:ci` need Node.js `^22.12.0 || ^24.0.0 || >=26.0.0`,
+the `engines` range of the locked `vitest`. The published package keeps its own
+consumer range (`engines` in package.json, `>=20.17.0`).
+
 Before opening a PR, export the CI fixture secrets and run the local CI gate:
 
 ```bash
