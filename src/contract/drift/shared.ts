@@ -26,6 +26,7 @@ export function pathRelation(
       phase: 'normalized-path',
       collapseSlashes: allowed.defaults.pathNormalization.collapseSlashes,
       removeDotSegments: allowed.defaults.pathNormalization.removeDotSegments,
+      caseInsensitive: allowed.defaults.pathNormalization.caseInsensitive,
     },
   );
 }
@@ -89,6 +90,7 @@ export function validateComparisonInput(input: ContractDriftInput): void {
     || !['aws', 'cloudflare'].includes(input.target)
     || !Array.isArray(input.declared.operations) || !Array.isArray(input.allowed.orderedRules)
     || !Array.isArray(input.allowed.defaults?.methods)
+    || typeof input.allowed.defaults.pathNormalization?.caseInsensitive !== 'boolean'
     || (input.allowed.defaults.requiredHeaders !== undefined
       && !Array.isArray(input.allowed.defaults.requiredHeaders.values))) {
     throw new Error('invalid contract drift input');
@@ -129,4 +131,22 @@ export function validateComparisonInput(input: ContractDriftInput): void {
 
 export function normalizedPathShape(value: string): string {
   return value.replace(/\{[^{}\/]+\}/g, '{}');
+}
+
+export interface ComparisonContext {
+  input: ContractDriftInput;
+  matchingAuthRules(operation: ApiOperationContractV1): ReturnType<typeof matchingAuthRules>;
+}
+
+export function createComparisonContext(input: ContractDriftInput): ComparisonContext {
+  validateComparisonInput(input);
+  const matches = new Map<ApiOperationContractV1, ReturnType<typeof matchingAuthRules>>();
+  return {
+    input,
+    matchingAuthRules(operation) {
+      let result = matches.get(operation);
+      if (!result) { result = matchingAuthRules(operation, input.allowed); matches.set(operation, result); }
+      return result;
+    },
+  };
 }

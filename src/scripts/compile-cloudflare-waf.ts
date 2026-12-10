@@ -9,7 +9,7 @@ assertSupportedNode(require.main === module);
  * 問題（issue #16）を解消する。
  *
  * Emitted resources:
- *   - cloudflare_ruleset   (http_request_firewall_custom) — Geo / IP / UA / path blocks
+ *   - cloudflare_ruleset   (http_request_firewall_custom) — Geo / IP / UA / fingerprints / explicit static-site conditions
  *   - cloudflare_ruleset   (http_ratelimit)               — rate_limit + rate_limit_rules
  *   - cloudflare_ruleset   (http_request_firewall_managed) — managed rulesets (OWASP, etc.)
  *   - cloudflare_list      (ip_list)                      — optional IP block/allowlists
@@ -18,25 +18,27 @@ assertSupportedNode(require.main === module);
  * Usage: node scripts/compile-cloudflare-waf.js [--policy path] [--out-dir dir]
  */
 
+import { runCompilerCli, type CompilerOptions } from './lib/compiler-entry';
 const fs = require('fs');
 const path = require('path');
 const { numberOr } = require('./lib/value-normalize');
-const {
-  parseArgs,
-  hasFlag,
-  loadPolicyWithWarnings,
-  reportPolicyWarnings,
-  reportPolicyLoadError,
-} = require('./lib/policy-io');
 
 const parity = require('./lib/cloudflare-waf-parity');
+const { buildCloudflareRateRules, assessCloudflareFreeWaf } = require('./lib/cloudflare-rate-limit');
+const { buildCloudflareStaticConditions, isStaticWafPolicy } = require('./lib/cloudflare-static-waf');
 
-const repoRoot = path.join(__dirname, '..');
-const argv = process.argv.slice(2);
-const { policyPath, outDir } = parseArgs(argv, repoRoot);
-// Secure default: approximate/unsupported WAF mappings fail the build.
-// Opt out with --allow-waf-approximation for explorative local compiles.
-const failOnApproximation = !hasFlag(argv, '--allow-waf-approximation');
+export function compileCloudflareWaf(policy: any, options: CompilerOptions): void {
+const outDir = options.outDir;
+const console = options.logger || globalThis.console;
+const failOnApproximation = options.failOnWafApproximation !== false;
+const freeProfile = options.cloudflareFree;
+if (freeProfile !== undefined && (!freeProfile || typeof freeProfile !== 'object' || Array.isArray(freeProfile)
+  || Object.keys(freeProfile).some(k => k !== 'inventoryText'))) throw new Error('CLOUDFLARE_FREE_INVALID: OPTIONS');
+
+if (isStaticWafPolicy(policy) && freeProfile === undefined) {
+  throw new Error('CLOUDFLARE_STATIC_INVALID: FREE_PROFILE_REQUIRED');
+}
+const staticConditions = buildCloudflareStaticConditions(policy);
 
 // Parity warnings collected during emission — surfaced once at the end so
 // the order is stable (managed rules first, then scope-down notes).
@@ -49,24 +51,16 @@ function recordParity(entry: any) {
   sawApproximationOrUnsupported = true;
 }
 
-let policy;
-try {
-  const parsed = loadPolicyWithWarnings(policyPath);
-  reportPolicyWarnings(parsed.warnings || [], policyPath);
-  policy = parsed.policy;
-} catch (e: unknown) {
-  reportPolicyLoadError(policyPath, e);
-  process.exit(1);
-}
-
 const firewall = policy.firewall || {};
 const waf = firewall.waf || {};
 const geo = firewall.geo || {};
 const ip = firewall.ip || {};
 const projectName = (policy.project || 'cdn-security').replace(/[^a-z0-9-]/gi, '-').toLowerCase();
+let rateRules: any[];
+rateRules = buildCloudflareRateRules(waf);
+if (rateRules!.length) console.error('Cloudflare rate-limit profile: ' + waf.cloudflare_rate_limit_plan + '; local configuration only, account entitlement and remaining rule slots are unverified.');
 
 const distDir = path.join(outDir, 'infra');
-fs.mkdirSync(distDir, { recursive: true });
 
 const tfJson: any = {
   variable: {
@@ -112,7 +106,9 @@ if (ipAllowlistEntries.length > 0) {
   };
 }
 
-// 2. Custom firewall ruleset (geo + IP + UA + path)
+// 2. Custom firewall ruleset (geo + IP + UA + fingerprints).
+// Worker request.block.path_patterns remain separate. Only the explicit static WAF
+// profile adds its literal path, shared method and edge-port requirements.
 const customRules: any[] = [];
 let customPriority = 1;
 
@@ -171,12 +167,30 @@ const uaDeny = Array.isArray((policy.request || {}).block?.ua_contains)
   ? policy.request.block.ua_contains
   : [];
 if (uaDeny.length > 0) {
-  const uaExprs = uaDeny.map((s: unknown) => `lower(http.user_agent) contains "${String(s).toLowerCase().replace(/"/g, '\\"')}"`);
+  const uaExprs = uaDeny.map((s: unknown) => {
+    if (typeof s !== 'string') throw new Error('CLOUDFLARE_WAF_INVALID: UA_LITERAL_TYPE');
+    // Check the original value: Unicode lowering can erase the unsupported
+    // input (Kelvin sign becomes ASCII k). Cloudflare lower folds ASCII only.
+    if (/[^\x00-\x7f]/.test(s)) {
+      throw new Error('CLOUDFLARE_WAF_UNKNOWN: UA_UNICODE_CASE_UNSUPPORTED');
+    }
+    if (/[\x00-\x1f\x7f]/.test(s)) {
+      throw new Error('CLOUDFLARE_WAF_UNKNOWN: UA_LITERAL_ENCODING_UNSUPPORTED');
+    }
+    // Printable ASCII needs only quote/backslash escapes under Cloudflare's
+    // basic string syntax. Terraform template encoding is a later boundary.
+    const quoted = JSON.stringify(s.toLowerCase());
+    return `lower(http.user_agent) contains ${quoted}`;
+  });
   customRules.push(Object.assign({
     description: 'User-Agent blocklist',
     enabled: true,
     expression: `(${uaExprs.join(' or ')})`,
   }, makeBlockAction()));
+}
+
+for (const condition of staticConditions) {
+  customRules.push(Object.assign({ ...condition, enabled: true }, makeBlockAction()));
 }
 
 // JA3/JA4 fingerprint rules
@@ -209,97 +223,15 @@ if (customRules.length > 0) {
   tfJson.resource.cloudflare_ruleset[projectName + '_custom'] = {
     zone_id: '${var.cloudflare_zone_id}',
     name: projectName + '-custom',
-    description: 'CDN Security Framework: custom firewall rules (geo/IP/UA/fingerprint)',
+    description: staticConditions.length ? 'CDN Security Framework: explicit static-site WAF'
+      : 'CDN Security Framework: custom firewall rules (geo/IP/UA/fingerprint)',
     kind: 'zone',
     phase: 'http_request_firewall_custom',
     rules: customRules.map((r: any, idx: number) => Object.assign({ ref: `rule_${idx + 1}` }, r)),
   };
 }
 
-// 3. Rate-limit ruleset — rate_limit (legacy global) + rate_limit_rules[]
-// Cloudflare API requires `cf.colo.id` in characteristics for rate limiting.
-// mitigation_timeout defaults to 10s (Free-plan maximum); Pro+ can override
-// via firewall.waf.rate_limit_mitigation_timeout.
-function ensureColoCharacteristic(chars: string[]): string[] {
-  const list = Array.isArray(chars) ? chars.slice() : [];
-  if (!list.includes('cf.colo.id')) list.unshift('cf.colo.id');
-  return list;
-}
-const rateMitigationTimeout = numberOr(
-  (waf as any).rate_limit_mitigation_timeout,
-  10,
-);
-
-const rateRules: any[] = [];
-if (waf.rate_limit) {
-  rateRules.push({
-    description: 'Global IP rate limit (legacy)',
-    enabled: true,
-    expression: 'true',
-    action: 'block',
-    action_parameters: makeBlockAction().action_parameters,
-    ratelimit: {
-      characteristics: ensureColoCharacteristic(['ip.src']),
-      period: 300,
-      requests_per_period: numberOr(waf.rate_limit, 2000),
-      mitigation_timeout: rateMitigationTimeout,
-    },
-  });
-}
-if (Array.isArray(waf.rate_limit_rules)) {
-  for (const rule of waf.rate_limit_rules) {
-    if (!rule || !rule.name || !rule.limit) continue;
-    const action = rule.action === 'count' ? 'log' : 'block';
-    // scope_down_statement is AWS-shaped; not portable. Cloudflare uses the
-    // `expression` field for scoping. We translate a minimal subset of well-
-    // known scope-downs (URI starts-with) when recognized; otherwise require
-    // `expression_cloudflare` to be set by the user. Unknown shapes degrade
-    // to a `true` expression (global).
-    let expression = 'true';
-    let translatedShape = null;
-    const sd = rule.scope_down_statement || {};
-    const bm = sd.byte_match_statement;
-    if (bm && bm.field_to_match && bm.field_to_match.uri_path && bm.positional_constraint === 'STARTS_WITH' && typeof bm.search_string === 'string') {
-      expression = `starts_with(http.request.uri.path, "${String(bm.search_string).replace(/"/g, '\\"')}")`;
-      translatedShape = 'byte_match_statement(uri_path, STARTS_WITH)';
-    }
-    if (typeof rule.expression_cloudflare === 'string' && rule.expression_cloudflare.trim()) {
-      expression = rule.expression_cloudflare;
-      translatedShape = 'expression_cloudflare override';
-    }
-    // Warn if a scope_down_statement was declared but not auto-translated and
-    // no explicit expression_cloudflare override is present. This is the
-    // silent-match-all class of drift the parity policy exists to prevent.
-    if (Object.keys(sd).length > 0 && translatedShape === null) {
-      parityWarnings.push(
-        `[cloudflare-waf-parity] APPROXIMATE: rate_limit rule "${rule.name}" has scope_down_statement that this compiler does not auto-translate to a Cloudflare expression (shape: ${Object.keys(sd).join(', ')}). Rule degraded to expression: "true" (match-all). Set rule.expression_cloudflare on the policy to provide the exact scope. See docs/cloudflare-waf-parity.md#scope_down_statement-shapes.`,
-      );
-      sawApproximationOrUnsupported = true;
-    }
-    const characteristicsMap: Record<string, string[]> = {
-      IP: ['ip.src'],
-      FORWARDED_IP: ['http.x_forwarded_for'],
-      CUSTOM_KEYS: Array.isArray(rule.cloudflare_characteristics) && rule.cloudflare_characteristics.length > 0
-        ? rule.cloudflare_characteristics
-        : ['ip.src'],
-    };
-    rateRules.push({
-      description: rule.name,
-      enabled: true,
-      expression,
-      action,
-      action_parameters: action === 'block' ? makeBlockAction().action_parameters : {},
-      ratelimit: {
-        characteristics: ensureColoCharacteristic(
-          characteristicsMap[rule.aggregate_key_type || 'IP'] || ['ip.src'],
-        ),
-        period: 300,
-        requests_per_period: Number(rule.limit),
-        mitigation_timeout: rateMitigationTimeout,
-      },
-    });
-  }
-}
+// 3. Shared, prevalidated rate-limit rules. No plan guessing or threshold rescaling.
 if (rateRules.length > 0) {
   tfJson.resource.cloudflare_ruleset = tfJson.resource.cloudflare_ruleset || {};
   tfJson.resource.cloudflare_ruleset[projectName + '_ratelimit'] = {
@@ -391,6 +323,27 @@ if (logging.enabled) {
 
 // Write file (always — empty WAF config still produces a file with just variables, so
 // downstream tooling can `terraform plan` without a missing-file error).
+if (freeProfile !== undefined) {
+  const assessment = assessCloudflareFreeWaf(tfJson.resource, freeProfile.inventoryText);
+  console.error('Cloudflare Free preflight: ' + JSON.stringify(assessment));
+  if (assessment.localGeneration !== 'supported' || assessment.savedCapacity === 'exceeded') {
+    throw new Error('CLOUDFLARE_FREE_REJECTED: ' + assessment.reasons.join(','));
+  }
+}
+// Rules contain Cloudflare data, including nested response text. Escape it at
+// one boundary; compiler-owned Terraform references live outside these rules.
+function terraformRuleData(value: unknown): unknown {
+  if (typeof value === 'string') return value.replace(/\$\{|%\{/g, marker => marker[0] + marker);
+  if (Array.isArray(value)) return value.map(terraformRuleData);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, terraformRuleData(item)]));
+  }
+  return value;
+}
+for (const ruleset of Object.values<any>(tfJson.resource.cloudflare_ruleset || {})) {
+  ruleset.rules = terraformRuleData(ruleset.rules);
+}
+fs.mkdirSync(distDir, { recursive: true });
 const outPath = path.join(distDir, 'cloudflare-waf.tf.json');
 fs.writeFileSync(outPath, JSON.stringify(tfJson, null, 2), 'utf8');
 console.log('Build complete:', outPath);
@@ -404,5 +357,41 @@ for (const msg of parityWarnings) {
 
 if (failOnApproximation && sawApproximationOrUnsupported) {
   console.error('[cloudflare-waf-parity] approximate or unsupported Cloudflare WAF mappings detected (default fail-closed). Pass --allow-waf-approximation to warn-only.');
-  process.exit(1);
+  throw new Error('Cloudflare WAF parity rejected');
+}
+
+}
+
+if (require.main === module) {
+  const args = process.argv.slice(2), remaining: string[] = [];
+  let free = 0, inventory = 0, invalidFreeFlag = false, inventoryFile: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--cloudflare-free') { free++; continue; }
+    if (args[i] === '--cloudflare-free-inventory') {
+      inventory++;
+      if (args[i + 1] && !args[i + 1].startsWith('--')) inventoryFile = args[++i];
+      continue;
+    }
+    if (args[i].startsWith('--cloudflare-free')) { invalidFreeFlag = true; continue; }
+    remaining.push(args[i]);
+  }
+  runCompilerCli((policy, options) => {
+    if (invalidFreeFlag || free > 1 || inventory > 1 || (inventory && (!free || !inventoryFile))) throw new Error('CLOUDFLARE_FREE_INVALID: ARGUMENTS');
+    let inventoryText: string | undefined;
+    if (inventoryFile !== undefined) {
+      let fd: number | undefined;
+      try {
+        // A FIFO must not block before the regular-file check can reject it.
+        fd = fs.openSync(inventoryFile, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+        if (!fs.fstatSync(fd).isFile()) throw new Error();
+        const buffer = Buffer.alloc(8193);
+        let used = 0, count: number;
+        do { count = fs.readSync(fd, buffer, used, buffer.length - used, null); used += count; } while (count > 0 && used < buffer.length);
+        if (used > 8192) throw new Error();
+        inventoryText = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, used));
+      } catch { throw new Error('CLOUDFLARE_FREE_INVALID: INVENTORY_FILE'); }
+      finally { if (fd !== undefined) fs.closeSync(fd); }
+    }
+    compileCloudflareWaf(policy, free ? { ...options, cloudflareFree: { inventoryText } } : options);
+  }, remaining);
 }

@@ -62,8 +62,9 @@ jobs:
       CSF_SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
       CSF_TGZ_SHA256: ${{ needs.package-producer.outputs.sha256 }}
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          digest-mismatch: error
           name: package-candidate-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/csf-candidate
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
@@ -116,12 +117,14 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '24'
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          digest-mismatch: error
           name: package-candidate-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/csf-candidate
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          digest-mismatch: error
           pattern: package-consumer-${{ github.run_id }}-${{ github.run_attempt }}-*
           path: ${{ runner.temp }}/csf-results
           merge-multiple: false
@@ -211,6 +214,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      - name: Upload native HTTP E2E report
+        if: always() && hashFiles('reports/cloudflare-http-e2e.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cloudflare-http-e2e-selective
+          path: reports/cloudflare-http-e2e.json
+          if-no-files-found: error
+          retention-days: 30
+
   # For the first 14+ days this remains a required comparison job. Graduation
   # is a reviewed workflow/config change after full-only failures stay at zero.
   pr-shadow-full:
@@ -282,6 +294,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      - name: Upload native HTTP E2E report
+        if: always() && hashFiles('reports/cloudflare-http-e2e.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cloudflare-http-e2e-shadow-full
+          path: reports/cloudflare-http-e2e.json
+          if-no-files-found: error
+          retention-days: 30
+
   pr-impact-comparison:
     if: >-
       always() &&
@@ -301,14 +322,16 @@ jobs:
           cache: 'npm'
 
       - name: Download selective report
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          digest-mismatch: error
           name: selective-impact-report
           path: reports/selective
 
       - name: Download shadow report
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          digest-mismatch: error
           name: shadow-full-impact-report
           path: reports/full
 

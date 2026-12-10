@@ -100,13 +100,14 @@
     "test:security-baseline": "npm run build:ts && node scripts/security-baseline-check.js",
     "test:fuzz": "npm run build:ts && node scripts/regex-fuzz-tests.js",
     "test:cloudflare-integration": "npm run build:ts && node scripts/cloudflare-integration-tests.js",
+    "test:cloudflare-http-e2e": "npm run build:ts && node scripts/cloudflare-http-e2e-tests.js",
     "test:edge-container": "npm run build:ts && node scripts/edge-container-attack-tests.js",
     "test:package": "npm run build:ts && node scripts/package-smoke-tests.js",
     "test:dist-exists": "node -e \"const fs=require('fs'); for (const f of ['dist/edge/viewer-request.js','dist/edge/viewer-response.js','dist/edge/origin-request.js','dist/edge/cloudflare/index.ts']) fs.accessSync(f);\"",
     "test:coverage": "c8 --reporter=text --reporter=lcov --include='scripts/**/*.js' --include='lib/**/*.js' --include='parser/**/*.js' --include='validator/**/*.js' --include='emitter/**/*.js' --exclude='scripts/**/*-tests.js' --lines 80 --functions 75 --branches 70 npm run test:all",
     "test:ci": "npm audit --audit-level=high && npm run build:ts && CDN_SECURITY_TS_READY=1 npm run test:ci:rest",
     "test:ci:rest": "npm run test:generated-boundary && npm run test:docs && npm run lint:policy:ci && npm run build && node scripts/compile-cloudflare.js && node scripts/compile-cloudflare-waf.js --policy policy/base.yml --out-dir dist --fail-on-waf-approximation && npm run test:dist-exists && node bin/cli.js doctor --no-report && npm run test:drift && npm run test:determinism && npm run test:security-baseline && npm run test:package && npm run test:coverage",
-    "test:all": "npm run build:test-fixtures && npm run test:types && npm run typecheck && npm run test:api-contract && npm run test:vitest && npm run test:unit && npm run benchmark:openapi:ci && npm run benchmark:source-analysis:ci && npm run test:impact && npm run test:runtime && npm run test:fuzz && npm run test:cloudflare-integration && npm run test:edge-container",
+    "test:all": "npm run build:test-fixtures && npm run test:types && npm run typecheck && npm run test:api-contract && npm run test:vitest && npm run test:unit && npm run benchmark:openapi:ci && npm run benchmark:source-analysis:ci && npm run test:impact && npm run test:runtime && npm run test:fuzz && npm run test:cloudflare-integration && npm run test:edge-container && npm run test:cloudflare-http-e2e",
     "fingerprints:candidates": "npm run build:ts && node scripts/fingerprint-candidates.js"
   },
   "keywords": [
@@ -129,6 +130,7 @@
     "esbuild": "^0.28.1",
     "inquirer": "^14.0.1",
     "js-yaml": "^5.4.1",
+    "semver": "^7.8.5",
     "typescript": "^6.0.3"
   },
   "files": [
@@ -145,10 +147,13 @@
     "parser/",
     "validator/",
     "docs/",
+    "!docs/reviews/",
     "!docs/benchmarks/compiler-baseline.json",
     "!docs/benchmarks/compiler-baseline-with-install.json",
     "scripts/README.md",
     "scripts/README.ja.md",
+    "scripts/auth-cache-regression.js",
+    "scripts/auth-cache-regression.d.ts",
     "scripts/cli-doctor.js",
     "scripts/cli-doctor.d.ts",
     "scripts/compile.js",
@@ -164,6 +169,8 @@
     "scripts/lib/",
     "types/",
     "templates/",
+    "examples/sample-cloudflare-events.jsonl",
+    "examples/sample-monitor.jsonl",
     "examples/README.md",
     "examples/README.ja.md",
     "examples/aws-cloudfront/README.md",
@@ -198,6 +205,7 @@
     "@types/js-yaml": "^4.0.9",
     "c8": "^11.0.0",
     "json-schema-to-typescript": "^15.0.4",
-    "vitest": "^4.1.7"
+    "vitest": "^4.1.12",
+    "workerd": "1.20261012.1"
   }
 }

@@ -20,6 +20,8 @@
 
 // {{INJECT_CONFIG}}
 
+// {{RUNTIME}}
+
   function resp(statusCode, body) {
     return {
       statusCode,
@@ -399,7 +401,7 @@
   }
 
   // Path hardening for auth: reject ambiguous encodings, then canonicalize
-  // (matrix strip → percent-decode → slash/dot cleanup) before prefix match.
+  // (raw matrix strip → percent-decode → decoded matrix strip → slash/dot cleanup).
   function hasAmbiguousPathEncoding(uri) {
     var s = String(uri || '').toLowerCase();
     return s.indexOf('%2f') !== -1 || s.indexOf('%5c') !== -1 ||
@@ -423,6 +425,8 @@
       }
     }
     if (/%[0-9A-Fa-f]{2}/.test(p)) return null;
+    // Decoding can reveal matrix parameters; auth and origin need the same path.
+    p = p.replace(/;[^/]*/g, '');
     if (p.charAt(0) !== '/') p = '/' + p;
     if (opts.collapseSlashes !== false) p = p.replace(/\/+/g, '/');
     if (opts.removeDotSegments !== false) {
@@ -438,11 +442,7 @@
   }
 
   function pathMatchesPrefix(uri, prefix) {
-    var left = uri || '/', right = prefix || '';
-    if ((CFG.normalizePath || {}).caseInsensitive !== false) {
-      left = left.toLowerCase();
-      right = right.toLowerCase();
-    }
+    var left = uri, right = prefix;
     return left === right || left.indexOf(right + '/') === 0;
   }
 
@@ -489,28 +489,28 @@
     return null;
   }
 
-  function guardAndNormalizeQuery(req) {
-    const limited = blockIfQueryLimits(req);
-    if (limited) return limited;
-    normalizeQuery(req);
-    return null;
-  }
-
-  function blockIfQueryLimits(req) {
-    const originalQuerystring = req.querystring;
-    const qs = serializeQuerystring(originalQuerystring);
-
-    if (qs.length > CFG.maxQueryLength) return resp(414, "URI Too Long");
-
-    const parts = qs ? qs.split("&") : [];
+  function blockIfQueryLimits(raw, parts) {
+    if (raw.length > CFG.maxQueryLength) return resp(414, "URI Too Long");
     if (parts.length > CFG.maxQueryParams) return resp(400, "Too many query params");
     return null;
   }
 
-  function normalizeQuery(req) {
+  function normalizeQuery(req, parts) {
     const originalQuerystring = req.querystring;
-    const qs = serializeQuerystring(originalQuerystring);
-    const parts = qs ? qs.split("&") : [];
+    if (originalQuerystring && typeof originalQuerystring === 'object') {
+      const next = Object.create(null);
+      for (const key in originalQuerystring) {
+        if (!Object.prototype.hasOwnProperty.call(originalQuerystring, key) || !key || CFG.dropQueryKeys.has(encodeURIComponent(key))) continue;
+        const entry = originalQuerystring[key];
+        const values = entry && typeof entry === 'object'
+          ? (Array.isArray(entry.multiValue) && entry.multiValue.length ? entry.multiValue.map(function (v) { return v && v.value; }) : [entry.value])
+          : [entry];
+        next[key] = { value: values[0] === undefined ? '' : String(values[0]) };
+        if (values.length > 1) next[key].multiValue = values.map(function (v) { return { value: v === undefined ? '' : String(v) }; });
+      }
+      req.querystring = next;
+      return null;
+    }
 
     const kept = [];
     for (const p of parts) {
@@ -521,7 +521,7 @@
       if (CFG.dropQueryKeys.has(k)) continue;
       kept.push(p);
     }
-    req.querystring = normalizeQuerystringOutput(originalQuerystring, kept);
+    req.querystring = originalQuerystring && typeof originalQuerystring !== "string" ? Object.create(null) : kept.join("&");
     return null;
   }
 
@@ -551,27 +551,6 @@
     return parts.join("&");
   }
 
-  function normalizeQuerystringOutput(originalQuerystring, parts) {
-    if (!originalQuerystring || typeof originalQuerystring === "string") {
-      return parts.join("&");
-    }
-    const next = {};
-    for (const p of parts) {
-      const eq = p.indexOf("=");
-      const key = decodeURIComponent(eq === -1 ? p : p.slice(0, eq));
-      if (!key) continue;
-      const value = eq === -1 ? "" : decodeURIComponent(p.slice(eq + 1));
-      if (!next[key]) {
-        next[key] = { value: value };
-      } else if (Array.isArray(next[key].multiValue)) {
-        next[key].multiValue.push({ value: value });
-      } else {
-        next[key].multiValue = [{ value: next[key].value }, { value: value }];
-      }
-    }
-    return next;
-  }
-
   function basicAuthResp() {
     return {
       statusCode: 401,
@@ -586,20 +565,20 @@
   }
 
   function checkAuthGates(req) {
-    const uri = req.uri || "/";
+    const path = req.uri || "/";
+    const uri = CFG.normalizePath.caseInsensitive !== false ? path.toLowerCase() : path;
 
-    for (const gate of CFG.authGates) {
-      const isProtected = gate.protectedPrefixes.some(
-        (p) => pathMatchesPrefix(uri, p)
-      );
+    const gates = /* {{FEATURE_AUTH_INDEX}} */ true && CFG.authGateIndex ? pathCandidates(uri, CFG.authGateIndex).map(function (id) { return CFG.authGates[id]; }) : CFG.authGates;
+    for (const gate of gates) {
+      const isProtected = /* {{AUTH_PROTECTED_MATCH}} */ gate.protectedPrefixes.some((p) => pathMatchesPrefix(uri, p));
       if (!isProtected) continue;
 
-      if (gate.type === 'static_token') {
+      if (/* {{FEATURE_STATIC_TOKEN}} */ true && gate.type === 'static_token') {
         const token = req.headers[gate.tokenHeaderName]?.value || "";
         if (!constantTimeEqual(token, gate.token)) {
           return resp(401, "Unauthorized");
         }
-      } else if (gate.type === 'basic_auth') {
+      } else if (/* {{FEATURE_BASIC_AUTH}} */ true && gate.type === 'basic_auth') {
         const authHeader = req.headers['authorization']?.value || "";
         if (!authHeader.startsWith('Basic ')) {
           return basicAuthResp();
@@ -634,6 +613,15 @@
       }
     }
 
+    // Presence, rather than value, implements vendor virtual patches even for
+    // empty headers and must precede preflight's early return.
+    for (const header of CFG.blockedHeaders) {
+      if (Object.prototype.hasOwnProperty.call(req.headers, header)) {
+        const blocked = shouldBlock(resp(403, 'Forbidden Header'), req);
+        if (blocked) return blocked;
+      }
+    }
+
     // 0b) CORS preflight handling
     if (/* {{FEATURE_CORS}} */ true) {
       const preflight = handleCorsPreflight(req);
@@ -660,7 +648,14 @@
     if (hc) return hc;
 
     // 3) Query length / count caps before any query anomaly scan.
-    const qLimit = shouldBlock(blockIfQueryLimits(req), req);
+    const rawQuery = serializeQuerystring(req.querystring);
+    // Oversized raw input stays unsplit until monitor mode actually forwards it.
+    let queryCount = rawQuery ? 1 : 0;
+    if (rawQuery.length <= CFG.maxQueryLength) {
+      for (let i = rawQuery.indexOf('&'); i !== -1; i = rawQuery.indexOf('&', i + 1)) queryCount++;
+    }
+    const queryParts = typeof req.querystring === 'string' && rawQuery.length <= CFG.maxQueryLength ? (rawQuery ? rawQuery.split('&') : []) : null;
+    const qLimit = shouldBlock(blockIfQueryLimits(rawQuery, { length: queryCount }), req);
     if (qLimit) return qLimit;
 
     // 4) Lightweight anomaly guards. Run after cheap caps, before path
@@ -697,7 +692,7 @@
     if (u) return u;
 
     // 9) Query normalize after anomaly checks have seen the raw query.
-    normalizeQuery(req);
+    normalizeQuery(req, queryParts || (typeof req.querystring === 'string' && rawQuery ? rawQuery.split('&') : []));
 
     // 10) Auth gates (static token, basic auth)
     if (/* {{FEATURE_VIEWER_AUTH}} */ true) {

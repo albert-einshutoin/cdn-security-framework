@@ -31,6 +31,24 @@ The JWT/JWKS sections below describe Cloudflare Workers.
 See [AWS trigger order](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/lambda-cloudfront-trigger-events.html)
 and [cache policies](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html).
 
+## AWS monitor responses with an unresolved path
+
+With `defaults.mode: monitor`, request paths outside the bounded normalization
+model may reach the origin unchanged. When no auth-protected prefixes are configured,
+the response function preserves the
+origin status and content, applies the global headers and baseline CSP, and
+skips route-specific admin matching and `Clear-Site-Data`. It records
+`response_path_unknown` using the selected JSON/text log format without adding
+the raw path, body, or credentials to that diagnostic.
+
+Such responses receive `no-store`, `Pragma: no-cache`, and `Vary: Authorization,
+Cookie` even if `force_vary_auth` is disabled, because path-specific response
+behavior is unknown. Enforce mode and policies with any auth-protected prefix retain their
+error for an unresolved response path. Keep required auth gates configured;
+removing them is not a safe way to enable this behavior. These
+viewer-facing headers do not verify or disable CloudFront's internal cache.
+Local generated-function checks are not deployed CloudFront evidence.
+
 ## Admin Token / Basic Auth Comparison
 
 Both `static_token` and `basic_auth` gates verify the presented credential
@@ -90,18 +108,26 @@ remains the authority for accepted token algorithms.
 | Fresh expired + IdP fails + outside stale-if-error | Yes (once) | Reject JWT verification |
 | Within negative-cache window + stale available | No | Serve stale cached keys; skip fetch |
 | Within negative-cache window + no cache | No | Reject JWT verification |
-| `kid` not in cache | Yes (once) | Invalidate + refetch — handles IdP key rotation |
+| `kid` not in cache | If endpoint budget permits | Refresh without deleting cached keys; otherwise reject unknown key |
 
 ### Operational Implications
 
 - **IdP outage** doesn't cause 100% 401 as long as some tokens were
   verified within `stale_if_error_sec` before the outage and the
   isolate / container kept the cache.
-- **Key rotation** completes transparently on the first request with the
-  new `kid` — cache invalidates, refetches, finds the new key.
-- **Broken IdP** (persistent 5xx or DNS failure) is rate-limited to one
-  attempt per `negative_cache_sec`. Edge functions stop hammering the
-  IdP after the first failure.
+- **Refresh budget:** each configured JWKS URL has at most two fetch attempts
+  (initial load and failures included) per fixed five-second window in each
+  Worker isolate. Concurrent cold, expired, and forced fetches share in-flight
+  work. Unknown kids create no state; denied requests do not slide the window.
+- **Key rotation:** a healthy endpoint can take up to five seconds plus a
+  two-second fetch/body deadline to recognize a new key, with continuing requests
+  and timely scheduling. Redirects use `manual`; every non-2xx is rejected.
+- **Broken IdP:** configured `negative_cache_sec` also delays further attempts.
+  Once healthy, fetching resumes when both that TTL and the fixed budget allow
+  it. Stale keys require an actual fetch failure and are valid only within
+  `cache_ttl_sec + stale_if_error_sec` since the last successful fetch. Exhausting
+  the refresh budget alone never authorizes expired keys. A gate TTL shorter
+  than five seconds can temporarily fail closed when both attempts are spent.
 
 ### Limits on Coverage
 

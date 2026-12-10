@@ -31,6 +31,15 @@ function appendVary(headers, token) {
 
 // {{INJECT_RESPONSE_CONFIG}}
 
+const adminMatchPrefixes = RESPONSE_CFG.adminPathPrefixes.map(function (prefix) {
+  return RESPONSE_CFG.caseInsensitive !== false ? prefix.toLowerCase() : prefix;
+});
+const authMatchPrefixes = (RESPONSE_CFG.authProtectedPrefixes || []).map(function (prefix) {
+  return RESPONSE_CFG.caseInsensitive !== false ? prefix.toLowerCase() : prefix;
+});
+
+const clearSiteDataValue = (RESPONSE_CFG.clearSiteDataTypes || []).map(function (t) { return '"' + t + '"'; }).join(', ');
+
 // Non-cryptographic CSP nonce. CloudFront Functions do not expose crypto.
 function weakNonce() {
   var chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -63,25 +72,65 @@ function handler(event) {
   // Mirror request-side matching so response cache protections cannot drift
   // from auth-gate decisions (honors normalize.path.case_insensitive).
   function pathMatchesPrefix(uri, prefix) {
-    var left = uri || '/';
-    var right = prefix || '';
-    if (RESPONSE_CFG.caseInsensitive !== false) {
-      left = left.toLowerCase();
-      right = right.toLowerCase();
-    }
+    var left = uri;
+    var right = prefix;
     return left === right || left.indexOf(right + '/') === 0;
   }
 
-  const uri = req.uri || "/";
-  const isAdminPath = RESPONSE_CFG.adminPathPrefixes.some(function (p) { return pathMatchesPrefix(uri, p); });
+  // A response event can expose the original viewer notation. Apply the same
+  // bounded path interpretation rather than assuming request-stage rewriting.
+  function canonicalizeResponsePath(uri) {
+    var opts = RESPONSE_CFG.normalizePath || {};
+    var raw = String(uri || '/');
+    var lower = raw.toLowerCase();
+    if (opts.rejectAmbiguousEncoding !== false &&
+        (lower.indexOf('%2f') !== -1 || lower.indexOf('%5c') !== -1 ||
+         lower.indexOf('%252f') !== -1 || lower.indexOf('%255c') !== -1 || lower.indexOf('%252e') !== -1)) return null;
+    var p = raw.replace(/;[^/]*/g, '');
+    for (var round = 0; round < 3; round++) {
+      if (!/%[0-9A-Fa-f]{2}/.test(p)) break;
+      try {
+        var next = decodeURIComponent(p);
+        if (next === p) break;
+        p = next;
+      } catch (_e) { return null; }
+    }
+    if (/%[0-9A-Fa-f]{2}/.test(p)) return null;
+    p = p.replace(/;[^/]*/g, '');
+    if (p.charAt(0) !== '/') p = '/' + p;
+    if (opts.collapseSlashes !== false) p = p.replace(/\/+/g, '/');
+    if (opts.removeDotSegments !== false) {
+      var out = [], segments = p.split('/');
+      for (var i = 0; i < segments.length; i++) {
+        if (segments[i] === '..') out.pop();
+        else if (segments[i] !== '.') out.push(segments[i]);
+      }
+      p = out.join('/') || '/';
+    }
+    return p;
+  }
+  const uri = canonicalizeResponsePath(req.uri || '/');
+  const pathUnknown = uri === null;
+  if (pathUnknown) {
+    if (RESPONSE_CFG.mode !== 'monitor' || !Array.isArray(RESPONSE_CFG.authProtectedPrefixes)
+        || RESPONSE_CFG.authProtectedPrefixes.length !== 0) throw new Error('Invalid response request path');
+    // Only an unprotected monitor scope can retain an unknown-path response.
+    // Auth gates remain fail-closed, and unknown responses cannot use shared caching.
+    if (RESPONSE_CFG.logFormat === 'text') console.log('[monitor]', 'response_path_unknown', 'viewer-response');
+    else console.log(JSON.stringify({ ts: Date.now(), level: 'info', event: 'monitor',
+      block_reason: 'response_path_unknown', phase: 'viewer-response' }));
+  }
+  const matchPath = pathUnknown ? null : RESPONSE_CFG.caseInsensitive !== false ? uri.toLowerCase() : uri;
+  const isAdminPath = !pathUnknown && (/* {{FEATURE_ADMIN_INDEX}} */ true && RESPONSE_CFG.adminPathIndex ? pathHasMatch(matchPath, RESPONSE_CFG.adminPathIndex)
+    : adminMatchPrefixes.some(function (p) { return pathMatchesPrefix(matchPath, p); }));
   // Union of auth-gate prefixes — broader than admin-only; catches jwt/basic/signed_url too.
-  const isAuthPath = (RESPONSE_CFG.authProtectedPrefixes || []).some(function (p) {
-    return pathMatchesPrefix(uri, p);
-  });
+  const isAuthPath = !pathUnknown && (/* {{FEATURE_AUTH_PATH_INDEX}} */ true && RESPONSE_CFG.authPathIndex ? pathHasMatch(matchPath, RESPONSE_CFG.authPathIndex) : authMatchPrefixes.some(function (p) {
+    return pathMatchesPrefix(matchPath, p);
+  }));
 
   // CSP: substitute per-response nonce into any `'nonce-PLACEHOLDER'` in policy strings.
   var nonce = '';
-  if (RESPONSE_CFG.csp_nonce) {
+  if (/* {{FEATURE_CSP_NONCE}} */ true && RESPONSE_CFG.csp_nonce) {
     nonce = weakNonce();
     set(h, "X-CSP-Nonce", nonce);
   }
@@ -111,7 +160,7 @@ function handler(event) {
   // fired for the first matching admin route.
   // These viewer-facing headers do not disable CloudFront's internal cache or
   // cause origin-request authentication to execute on a cache hit.
-  if (RESPONSE_CFG.forceVaryAuth && isAuthPath) {
+  if (pathUnknown || (RESPONSE_CFG.forceVaryAuth && isAuthPath)) {
     set(h, "Cache-Control", "no-store, no-cache, must-revalidate, private");
     set(h, "Pragma", "no-cache");
     appendVary(h, "Authorization");
@@ -123,12 +172,11 @@ function handler(event) {
   // downstream cache cannot replay the cleared response to a returning user.
   var status = parseInt(res.statusCode, 10) || 0;
   var isSuccess = status >= 200 && status < 400;
-  var hitsClearPath = (RESPONSE_CFG.clearSiteDataPaths || []).some(function (p) {
+  var hitsClearPath = !pathUnknown && (RESPONSE_CFG.clearSiteDataPaths || []).some(function (p) {
     return uri === p || uri.startsWith(p + "/");
   });
   if (hitsClearPath && isSuccess) {
-    var types = (RESPONSE_CFG.clearSiteDataTypes || []).map(function (t) { return '"' + t + '"'; });
-    if (types.length > 0) set(h, "Clear-Site-Data", types.join(', '));
+    if (clearSiteDataValue) set(h, "Clear-Site-Data", clearSiteDataValue);
     set(h, "Cache-Control", "no-store");
   }
 
@@ -156,7 +204,7 @@ function handler(event) {
   }
 
   // CORS headers
-  if (RESPONSE_CFG.cors) {
+  if (/* {{FEATURE_CORS}} */ true && RESPONSE_CFG.cors) {
     const origin = req.headers['origin']?.value || '';
     const allowedOrigins = RESPONSE_CFG.cors.allow_origins || [];
     const isAllowed = allowedOrigins.includes('*') || allowedOrigins.includes(origin);

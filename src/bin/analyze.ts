@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { redactSensitiveText } from '../contract/sensitive-text';
+import { CLOUDFLARE_EVENT_MAX_BYTES, reviewCloudflareEvents, type CloudflareEventReviewReport } from './cloudflare-events';
+export { CloudflareEventError, printCloudflareEventReview } from './cloudflare-events';
 
 type AnalyzeLogOptions = {
   input: string;
@@ -185,6 +188,26 @@ export class AnalyzeError extends Error {
   }
 }
 
+export function runCloudflareEventAnalyze(opts: { input: string; top: number }): CloudflareEventReviewReport {
+  if (!opts.input) throw new AnalyzeError('ANALYZE_ARGUMENT_INVALID');
+  const input = path.resolve(process.cwd(), opts.input);
+  if (!fs.existsSync(input)) throw new AnalyzeError('ANALYZE_INPUT_NOT_FOUND');
+  const buffer = Buffer.alloc(CLOUDFLARE_EVENT_MAX_BYTES + 1);
+  let fd: number | undefined, length = 0;
+  try {
+    // A FIFO must not block before the regular-file check.
+    fd = fs.openSync(input, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    if (!fs.fstatSync(fd).isFile()) throw new Error('not a regular file');
+    while (length < buffer.length) {
+      const count = fs.readSync(fd, buffer, length, buffer.length - length, null);
+      if (count === 0) break;
+      length += count;
+    }
+  } catch { throw new AnalyzeError('ANALYZE_INPUT_READ_FAILED'); }
+  finally { if (fd !== undefined) fs.closeSync(fd); }
+  return reviewCloudflareEvents(buffer.subarray(0, length), opts.top);
+}
+
 function buildEmptyAnalyzeReport(input: string, minCount: number, top: number): AnalyzeReport {
   return {
     summary: {
@@ -210,6 +233,28 @@ function incrementCounter(map: Record<string, number>, key: string) {
   map[key] = (map[key] || 0) + 1;
 }
 
+function* readAnalyzeLines(input: string): Generator<string> {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(input, 'r');
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    const decoder = new StringDecoder('utf8');
+    let pending = '';
+    while (true) {
+      const count = fs.readSync(fd, buffer, 0, buffer.length, null);
+      pending += count === 0 ? decoder.end() : decoder.write(buffer.subarray(0, count));
+      let start = 0;
+      for (let end = pending.indexOf('\n'); end !== -1; end = pending.indexOf('\n', start)) {
+        yield pending.slice(start, pending[end - 1] === '\r' ? end - 1 : end);
+        start = end + 1;
+      }
+      pending = pending.slice(start);
+      if (count === 0) { yield pending; break; }
+    }
+  } catch { throw new AnalyzeError('ANALYZE_INPUT_READ_FAILED'); }
+  finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+
 export function runAnalyze(opts: AnalyzeLogOptions): AnalyzeReport {
   const cwd = process.cwd();
   const inputPath = opts.input
@@ -233,13 +278,6 @@ export function runAnalyze(opts: AnalyzeLogOptions): AnalyzeReport {
   }
 
   const report = buildEmptyAnalyzeReport(normalizeAnalyzeInput(cwd, inputPath), Math.floor(minCount), Math.floor(top));
-  let text: string;
-  try {
-    text = fs.readFileSync(inputPath, 'utf8');
-  } catch {
-    throw new AnalyzeError('ANALYZE_INPUT_READ_FAILED');
-  }
-  const lines = text.split(/\r?\n/);
   const candidateMap: Record<string, {
     policyRoute: string;
     blockReason: string;
@@ -248,7 +286,9 @@ export function runAnalyze(opts: AnalyzeLogOptions): AnalyzeReport {
     events: AnalyzeEvent[];
   }> = Object.create(null);
 
-  for (const [index, rawLine] of lines.entries()) {
+  let lineNumber = 0;
+  for (const rawLine of readAnalyzeLines(inputPath)) {
+    lineNumber += 1;
     if (!rawLine.trim()) {
       continue;
     }
@@ -257,7 +297,7 @@ export function runAnalyze(opts: AnalyzeLogOptions): AnalyzeReport {
     if (!parsed.ok) {
       report.diagnostics.total += 1;
       report.diagnostics.counts[parsed.code] += 1;
-      if (report.diagnostics.examples.length < 20) report.diagnostics.examples.push({ line: index + 1, code: parsed.code });
+      if (report.diagnostics.examples.length < 20) report.diagnostics.examples.push({ line: lineNumber, code: parsed.code });
       else report.diagnostics.omitted += 1;
       report.summary.unparseableLines += 1;
       continue;

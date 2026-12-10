@@ -4,11 +4,13 @@
 
 ## 公開済みと候補の契約
 
-公開済み`cdn-security-framework@1.4.0`はPolicy **version 1**です。未公開main候補は**version 2**ですが、release GOまではpackage.jsonのversionを1.4.0のまま保持します。候補はcommit SHAとtarball SHA-256で識別してください。npm 2.0.0の公開済みを意味しません。
+公開済み`cdn-security-framework@1.4.0`はPolicy **version 1**です。未公開main package **2.0.0-rc.0**はPolicy **version 2**を要求し、packageとPolicyのversionは別契約です。[独立した候補照合](quickstart.ja.md#1-未公開schema2候補を空のconsumerへ導入)でmain runのsource/harness/tree/run/attemptとZIP/tgz/consumer lockの実bytesを確認して導入します。正式2.0.0公開やRC GO承認を意味しません。
 
 coreのlint/build/API、継承する各Policy文書、init/guided、profiles/archetypes、OpenAPI candidateはv2のみを扱い、v1を暗黙変換しません。Finding、Security IR、inspection、report、exceptionのschema versionは別契約で変更しません。
 
 既存の有効入力を拒否する変更はPolicy schema majorとnpm majorを必要とします。任意fieldの追加だけならPolicy version変更は不要です。将来の廃止は個別の移行契約を定義します。仮想的なrenameや任意versionへの自動連鎖は実装していません。
+
+Cloudflareへv1のglobal/個別WAF rate-limitを移行するときは、プラン未指定のv2を成功保存せず、`MIGRATION_MANUAL`（exit2）で止めます。rateを含むv1はtarget未指定も手動判断です。入力byteやbackupを変えず、他の設定を保持したv2を利用者が明示的に作成してください。既存閾値/300秒を維持するにはBusiness、Freeでは10秒とその窓に適した閾値を明示します。有料プランの推定や比例換算はしません。[rateプロファイル](cloudflare-waf-parity.ja.md#cloudflare-rate-limit-の設定プロファイル)を参照。AWS migrationは既存rate設定を保持します。target Cloudflareのv2 noopも同じ共有validatorで検証します。これはローカル設定判定であり、実account/APIの証拠ではありません。
 
 ## 明示migration
 

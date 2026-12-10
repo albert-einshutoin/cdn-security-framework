@@ -29,7 +29,7 @@ deterministic finding を優先し、未対応または比較不能な部分は�
 OpenAPI、source analysis、policy、runtime evidence は別々の Truth であり、どれか
 1つが他の証明になるわけではありません。
 
-公開済みは1.4.0。2026-09-22のmainではschema2と明示migrationを実装・検証済みですが、2.0.0は未公開・RC GO前です。 [Evidence](https://github.com/albert-einshutoin/cdn-security-framework/issues/1023#issuecomment-5764409249).
+公開済みは **1.4.0 / Policy schema 1**。2026-10-26に照合したmain `31975ebcf9862ba040905c1a693fe17714b5a5fd`の技術基準は、明示migrationを持つ**未公開2.0.0-rc.0 / Policy schema 2**です。[候補の証拠](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024)。H01 EN/JAは未実施で、RC GOと公開は未達です。
 
 ### Capability status
 
@@ -40,9 +40,13 @@ OpenAPI、source analysis、policy、runtime evidence は別々の Truth であ�
 | OpenAPI↔Policy drift | Implemented | CLI/JSON/SARIF/GHA | no source needed |
 | NestJS Source Analyzer core | Experimental/Implemented core | Programmatic | no app execution; metadata is not enforcement proof |
 | Source-aware contract diff CLI | Planned v2.1 | — | — |
-| Runtime Evidence v1 | Planned v2.3 | — | — |
-| Policy Composition | Planned v2.4 | — | — |
-| LSP/VS Code | Planned v3.1 | — | — |
+| Auth/cache model verification (#1119) | Implemented bounded core | Internal harness | model-only; no deployed authentication proof |
+| Cloudflare artifact HTTP verification (#1123) | Implemented local MVP | Internal native HTTP harness | bound artifact/runtime; no live Cloud or AWS cache proof |
+| Runtime / Deployment Evidence (#534) | Planned beyond the local MVP | — | Phase B; release version not adopted |
+| Policy Composition / Regression Guard (#536) | Planned | — | Phase D; release version not adopted |
+| LSP/VS Code (#539) | Optional after GA | — | release version not adopted |
+
+有界verifierはmain実装済み・未公開で、親Phase Epic全体の完了ではありません。`dev/2.1-source-aware`のSource-aware統合はmainの標準CLIと別です。[#1119](https://github.com/albert-einshutoin/cdn-security-framework/issues/1119)、[#1123](https://github.com/albert-einshutoin/cdn-security-framework/issues/1123)、[採用順](docs/ROADMAP.ja.md#4-version-release-train)を参照してください。
 
 実行可能な導入手順は [OpenAPI 導入ガイド](docs/openapi-integration.ja.md)、
 [NestJS Source Analysis](docs/source-analysis-nestjs.ja.md)、
@@ -104,6 +108,16 @@ candidate と provider capability finding は適用前にレビューしてく�
 | AWS Lambda@Edge      | Origin Request / Response |
 | Cloudflare           | CDN / Security Rules      |
 | Cloudflare Workers   | Fetch Handler             |
+
+---
+
+## 生成Edgeの性能：Cloudflareでの予備計測
+
+**2026-10-16のCloudflare Workers Freeでの予備計測**では、通常転送、正規表現256件・約8KiBパス、GraphQL 64KiB、HMAC本文署名1MiB、RS256/JWKS認証の5ケースで、CPU p95のログ集計表示が **1〜5ms** でした。クライアント要求を8,809件開始し、完了した測定区間6,500件の応答時間を保存しました。
+
+CPUの値は起動・ウォームアップ等を含むpilot全体の集計で、有効CPUサンプル数と元データの分解能は未確認です。クライアント応答時間のサンプルとは母集団が異なります。no-opの1MiB本文処理で**検証用gateway**がFreeのCPU上限に達して停止し、予定した3周は未完了です。資格判定は **INCONCLUSIVE**、本番SLO・回帰判定閾値は未確定です。
+
+詳細は[結果・測定条件・正式ベンチマークに必要な条件](docs/benchmarks/cloudflare-edge-pilot.ja.md)と[集計データ](docs/benchmarks/cloudflare-edge-pilot.json)を参照してください。特定バージョンでの観測であり、全ポリシー・全要求・全Edge環境の速度保証は行いません。
 
 ---
 

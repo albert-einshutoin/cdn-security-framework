@@ -7,7 +7,7 @@ assertSupportedNode(require.main === module);
  * Commands: init (scaffold policy YAML), build (compile policy → dist)
  */
 
-import { AnalyzeError, runAnalyze, printAnalyzeReport } from './analyze';
+import { AnalyzeError, CloudflareEventError, runAnalyze, printAnalyzeReport, runCloudflareEventAnalyze, printCloudflareEventReview } from './analyze';
 import { ReadinessOutputError, prepareReadinessOutput, writeReadinessOutput } from './readiness-output';
 
 const path = require('path');
@@ -38,6 +38,7 @@ type InitOptions = {
   adminPaths?: string;
   corsOrigins?: string;
   waf?: string;
+  cloudflareRateLimitPlan?: string;
   geoBlock?: string;
   ipAllowlist?: string;
   deployment?: string;
@@ -704,6 +705,10 @@ function renderGuidedPolicy(opts: {
     '  waf:',
     `    rate_limit: ${guidedRateLimit(opts.waf)}`,
   );
+  if (opts.platform === 'cloudflare') {
+    lines.push('    # Preserves the selected 5-minute rate threshold; requires a Business account for Cloudflare rate limiting.');
+    lines.push('    cloudflare_rate_limit_plan: business');
+  }
   // scope / logging are AWS WAFv2 concepts — omit them for Cloudflare scaffolds.
   if (opts.platform === 'aws') {
     lines.push('    scope: CLOUDFRONT');
@@ -1760,7 +1765,7 @@ const CAPABILITY_MATRIX: CapabilityEntry[] = [
     id: 'request.required_headers',
     category: 'Request hygiene',
     label: 'Required headers and scanner UA blocklist',
-    policyPaths: ['request.block.header_missing', 'request.block.ua_contains'],
+    policyPaths: ['request.block.header_missing', 'request.block.header_present', 'request.block.ua_contains'],
     support: {
       cloudfront_functions: 'supported',
       lambda_edge: 'unsupported',
@@ -1768,7 +1773,7 @@ const CAPABILITY_MATRIX: CapabilityEntry[] = [
       terraform_waf: 'unsupported',
     },
     deploySupport: { aws: 'supported', cloudflare: 'supported' },
-    notes: 'General required-header checks and User-Agent substring blocking are request-entry controls.',
+    notes: 'Required-header checks, forbidden-header presence checks (before preflight), and User-Agent substring blocking are request-entry controls.',
   },
   {
     id: 'request.graphql_guard',
@@ -2412,6 +2417,20 @@ function evaluateReadiness(
   const firewall = (policy && policy.firewall) || {};
   const waf = firewall.waf || {};
 
+  if (require(path.join(pkgRoot, 'scripts/lib/cloudflare-static-waf')).isStaticWafPolicy(policy)) {
+    findings.push(readinessFinding('fail', 'firewall.waf.cloudflare_static_site.waf_only',
+      'This WAF-only profile cannot build a Worker or AWS artifact for this readiness target.',
+      'Use compile-cloudflare-waf.js --cloudflare-free. Local preflight does not verify deployed WAF readiness.'));
+  }
+
+  if (target === 'cloudflare') {
+    try { require(path.join(pkgRoot, 'scripts/lib/cloudflare-rate-limit')).buildCloudflareRateRules(waf); }
+    catch (error: unknown) {
+      findings.push(readinessFinding('fail', 'firewall.waf.cloudflare_rate_limit.invalid', errorMessage(error),
+        'Choose a supported explicit rate-limit profile, period and threshold before building Cloudflare artifacts. Account entitlement and remaining slots require separate confirmation.'));
+    }
+  }
+
   const riskLevel = metadata.risk_level;
   if (riskLevel === 'permissive') {
     findings.push(readinessFinding(
@@ -2874,6 +2893,7 @@ program
   .option('--admin-paths <paths>', 'Guided: comma-separated protected path prefixes')
   .option('--cors-origins <origins>', 'Guided: comma-separated CORS origins')
   .option('--waf <posture>', 'Guided: basic | balanced | strict')
+  .option('--cloudflare-rate-limit-plan <plan>', 'Guided Cloudflare: explicitly choose business to preserve the 300-second rate window; for Free, author an explicit 10-second policy')
   .option('--geo-block <countries>', 'Guided: comma-separated country codes to block')
   .option('--ip-allowlist <cidrs>', 'Guided: comma-separated CIDR allowlist')
   .option('--deployment <intent>', 'Guided: build-only | github-actions | terraform | wrangler')
@@ -2993,6 +3013,10 @@ program
     }
 
     if (guided) {
+      if (platform === 'cloudflare' && opts.cloudflareRateLimitPlan !== 'business') {
+        console.error('[ERROR] Guided Cloudflare rate limits use 300 seconds. Explicitly choose --cloudflare-rate-limit-plan business, or author a Free policy with a chosen threshold and period 10 (docs/cloudflare-waf-parity.md). No plan is inferred.');
+        process.exit(1);
+      }
       if (platform && !['aws', 'cloudflare'].includes(platform)) {
         console.error('[ERROR] Invalid --platform. Use aws or cloudflare.');
         process.exit(1);
@@ -3584,13 +3608,15 @@ const analyzeCommand = program
   .command('analyze')
   .configureOutput({ writeErr: () => {} })
   .exitOverride()
-  .description('Aggregate monitor-mode JSON logs and flag low-frequency blocking candidates')
+  .description('Review monitor JSONL logs or explicit synthetic Cloudflare Events fixtures without applying changes')
   .requiredOption('-i, --input <path>', 'Path to JSONL log input')
+  .option('--format <format>', 'Input format: monitor | cloudflare-events (synthetic normalized fixtures only)', 'monitor')
   .option('--min-count <n>', 'Candidate threshold for suspicious low-frequency blocks', '5')
   .option('--top <n>', 'Maximum route candidates to print/export', '20')
   .option('--json', 'Emit machine-readable output')
   .action((opts: {
     input: string;
+    format: string;
     minCount: string;
     top: string;
     json?: boolean;
@@ -3598,7 +3624,9 @@ const analyzeCommand = program
     try {
       const minCount = Number(opts.minCount);
       const top = Number(opts.top);
-      const report = runAnalyze({
+      if (!['monitor', 'cloudflare-events'].includes(opts.format)
+        || (opts.format === 'cloudflare-events' && analyzeCommand.getOptionValueSource('minCount') === 'cli')) throw new AnalyzeError('ANALYZE_ARGUMENT_INVALID');
+      const report = opts.format === 'cloudflare-events' ? runCloudflareEventAnalyze({ input: opts.input, top }) : runAnalyze({
         input: opts.input,
         minCount,
         top,
@@ -3606,15 +3634,16 @@ const analyzeCommand = program
       if (opts.json) {
         console.log(JSON.stringify(report, null, 2));
       } else {
-        printAnalyzeReport(report);
+        if ('scope' in report) printCloudflareEventReview(report);
+        else printAnalyzeReport(report);
       }
       if (report.summary.inputStatus !== 'complete') {
         const status = report.summary.inputStatus;
-        console.error(`[${status === 'invalid' ? 'ERROR' : 'WARN'}] ANALYZE_INPUT_${status.toUpperCase()}`);
+        console.error(`[${status === 'invalid' || status === 'unknown' ? 'ERROR' : 'WARN'}] ANALYZE_INPUT_${status.toUpperCase()}`);
         process.exitCode = 1;
       }
     } catch (e: unknown) {
-      console.error('[ERROR]', e instanceof AnalyzeError ? e.code : 'ANALYZE_INTERNAL_ERROR');
+      console.error('[ERROR]', e instanceof AnalyzeError || e instanceof CloudflareEventError ? e.code : 'ANALYZE_INTERNAL_ERROR');
       process.exitCode = 1;
     }
   });

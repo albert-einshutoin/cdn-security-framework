@@ -27,6 +27,20 @@ AWSのJWT/署名URL対応を再開するには、viewerごとの認証と配信�
 根拠: [AWSのtrigger順序](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/lambda-cloudfront-trigger-events.html)、
 [cache policy](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html)。
 
+## AWS monitorの応答pathが解析不能な場合
+
+`defaults.mode: monitor`では、有界の正規化モデルで解釈できないpathも元の要求のまま
+originへ届く場合があります。認証保護prefixが設定されていないとき、応答関数はoriginのstatusと内容、global headerとbaseline
+CSPを維持し、route固有のadmin判定と`Clear-Site-Data`を省略します。
+選択したJSON/textログで`response_path_unknown`を記録し、この診断へraw path、body、
+資格情報を追加しません。
+
+path固有の応答制御が不明なため、`force_vary_auth`が無効でも`no-store`、`Pragma: no-cache`、
+`Vary: Authorization, Cookie`を付けます。enforce、または認証保護prefixが1つでもある場合は
+応答path解析不能のErrorを維持します。この挙動を使うために必要な認証ゲートを削除しないでください。
+これらのviewer向けheaderはCloudFront内部cacheの検証・無効化を意味しません。
+ローカルの生成関数チェックは実CloudFront配備の証拠ではありません。
+
 ## 管理トークン / Basic 認証の比較
 
 `static_token` と `basic_auth` は、CloudFront Functions と Cloudflare Workers の両方で定時間比較を実装している。
@@ -80,13 +94,14 @@ algorithm allowlist のまま。
 | Fresh 期限切れ + IdP 失敗 + stale-if-error 外 | あり（1 回） | JWT 検証を拒否 |
 | 陰性キャッシュ内 + スタレ利用可 | なし | スタレなキャッシュキーを返す。フェッチスキップ |
 | 陰性キャッシュ内 + キャッシュなし | なし | JWT 検証を拒否 |
-| `kid` がキャッシュに無い | あり（1 回） | 無効化 + 再取得。IdP のキー回転に対応 |
+| `kid` がキャッシュに無い | endpointの取得枠がある場合 | キャッシュを消さず再取得。取得枠がなければ未知鍵を拒否 |
 
 ### 運用上の含意
 
 - **IdP 障害時**でも、障害前の `stale_if_error_sec` 内で検証済みのトークンがあり、isolate / コンテナがキャッシュを保持していれば、100% 401 は回避できる。
-- **キー回転**は新 `kid` の最初のリクエストで透過的に完了する。キャッシュを無効化して再取得し新鍵を見つける。
-- **壊れた IdP**（持続的な 5xx / DNS 障害）は `negative_cache_sec` ごとに最大 1 回の試行にレート制限される。最初の失敗後はエッジ関数は IdP を叩き続けない。
+- **取得上限:** 設定済みJWKS URLごと、Worker isolateごとに固定5秒窓で最大2回。初回取得と失敗も数え、cold・期限切れ・強制更新の同時取得を共有する。未知kidの状態は保持せず、拒否された要求で窓を先送りしない。
+- **キー回転:** endpointが正常で要求と処理が継続する場合、新鍵の認識まで最大5秒＋fetch/bodyの2秒期限を要する。redirectは`manual`で追従せず、すべての非2xxを拒否する。
+- **壊れたIdP:** `negative_cache_sec`も再試行を抑制する。復旧後はこのTTLと固定取得枠の両方が許す時点で再取得できる。stale鍵は実際の取得失敗があり、最後の成功取得から`cache_ttl_sec + stale_if_error_sec`内の場合のみ利用できる。取得枠の使い切りだけでは期限切れ鍵を許可しない。gate TTLが5秒未満の場合、2回の取得枠を使うと一時的に認証を拒否する場合がある。
 
 ### カバレッジの限界
 

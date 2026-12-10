@@ -9,6 +9,8 @@
 
 // {{INJECT_RESPONSE_CFG}}
 
+// {{RUNTIME}}
+
 type WorkerEnv = Record<string, string | undefined>;
 
 type JwksCacheEntry = {
@@ -16,13 +18,19 @@ type JwksCacheEntry = {
   keys: Array<Record<string, any>>;
 };
 
+const rsaVerifyKeys = new WeakMap<object, Promise<CryptoKey>>();
+const hmacKeys = new WeakMap<object, { secret: string; key: Promise<CryptoKey> }>();
+
 const jwksCache = new Map<string, JwksCacheEntry>();
 
 type JwksNegativeEntry = { failedAt: number; reason: string };
 const jwksNegativeCache = new Map<string, JwksNegativeEntry>();
-/** Unknown-kid negative cache — stops random-kid JWKS fetch amplification. */
-const jwksKidMissCache = new Map<string, number>();
-const JWKS_KID_MISS_TTL_MS = 60_000;
+// Only configured endpoints create state; attacker-controlled kids never do.
+type JwksRefreshState = { windowStartedAt: number; attempts: number; inFlight?: Promise<Array<Record<string, any>>> };
+const jwksRefreshState = new Map<string, JwksRefreshState>();
+const JWKS_REFRESH_WINDOW_MS = 5000;
+const JWKS_REFRESH_MAX_ATTEMPTS = 2;
+const JWKS_FETCH_TIMEOUT_MS = 2000;
 const JWKS_MAX_BODY_BYTES = 256 * 1024;
 const JWKS_MAX_KEYS = 100;
 
@@ -52,10 +60,10 @@ function readCorrelation(req: Request | null): string {
   return req.headers.get(CFG.obs.correlationHeader) || '';
 }
 
-function reqCtx(req: Request | null): ReqCtx {
+function reqCtx(req: Request | null, pathname?: string): ReqCtx {
   if (!req) return { method: '', uri: '/', correlationId: '' };
   let uri = '/';
-  try { uri = new URL(req.url).pathname; } catch (_e) { /* ignore */ }
+  try { uri = pathname === undefined ? new URL(req.url).pathname : pathname; } catch (_e) { /* ignore */ }
   return { method: req.method, uri, correlationId: readCorrelation(req) };
 }
 
@@ -144,7 +152,10 @@ function hasAmbiguousPathEncoding(uri: string): boolean {
 /** Canonicalize for auth/response matching and request rewrite. null = malformed. */
 function canonicalizePath(pathname: string): string | null {
   const opts = (CFG.normalizePath || {}) as any;
-  let p = String(pathname || '/').replace(/;[^/]*/g, '');
+  const raw = String(pathname || '/');
+  // Only bypass rewriting when every normalization option would leave it intact.
+  if (raw[0] === '/' && !/[;%]|\/\/|(?:^|\/)\.{1,2}(?:\/|$)/.test(raw)) return raw;
+  let p = raw.replace(/;[^/]*/g, '');
   // Decode up to 3 times so double-encoded unreserved bytes (%2561 → %61 → a)
   // cannot slip past auth matching while still looking different from the prefix.
   for (let round = 0; round < 3; round++) {
@@ -158,6 +169,8 @@ function canonicalizePath(pathname: string): string | null {
     }
   }
   if (/%[0-9A-Fa-f]{2}/.test(p)) return null;
+  // Decoding can reveal matrix parameters; auth and origin need the same path.
+  p = p.replace(/;[^/]*/g, '');
   if (!p.startsWith('/')) p = '/' + p;
   if (opts.collapseSlashes !== false) p = p.replace(/\/+/g, '/');
   if (opts.removeDotSegments !== false) {
@@ -177,14 +190,22 @@ function normalizeForMatch(value: string): string {
 }
 
 function pathMatchesExact(uri: string, prefix: string): boolean {
-  return normalizeForMatch(uri) === normalizeForMatch(prefix);
+  return uri === prefix;
 }
 
 function pathMatchesPrefix(uri: string, prefix: string): boolean {
-  const left = normalizeForMatch(uri);
-  const right = normalizeForMatch(prefix);
+  const left = uri;
+  const right = prefix;
   return left === right || left.startsWith(right + '/');
 }
+
+const authMatchPrefixes = CFG.authGates.map((gate: any) => gate.protectedPrefixes.map(normalizeForMatch));
+const authGateIds = CFG.authGates.map((_gate: any, index: number) => index);
+const adminMatchPrefixes = RESPONSE_CFG.adminPathPrefixes.map(normalizeForMatch);
+const protectedMatchPrefixes = (RESPONSE_CFG.authProtectedPrefixes || []).map(normalizeForMatch);
+const clearSiteDataValue = (RESPONSE_CFG.clearSiteDataTypes || []).map((t: string) => '"' + t + '"').join(', ');
+const dlpGlobalRegexes: RegExp[] = (RESPONSE_CFG.responseDlpCustomRegexes || []).map((re: RegExp) =>
+  new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g'));
 
 function normalizePath(pathname: string): string | null {
   return canonicalizePath(pathname);
@@ -217,10 +238,13 @@ function blockIfPathPattern(pathname: string, ctx: ReqCtx): Response | null {
       if (r) return r;
     }
   }
-  for (const re of CFG.blockPathRegexes) {
-    if (re.test(pathname)) {
-      const r = shouldBlock(400, 'Bad Request', ctx);
-      if (r) return r;
+  for (const group of CFG.blockPathRegexGroups) {
+    if (group.required && !pathname.includes(group.required)) continue;
+    for (const re of group.regexes) {
+      if (re.test(pathname)) {
+        const r = shouldBlock(400, 'Bad Request', ctx);
+        if (r) return r;
+      }
     }
   }
   return null;
@@ -328,27 +352,66 @@ function isGraphqlPath(pathname: string): boolean {
   return guard.endpointPaths.some((p: string) => pathname === p || pathname.startsWith(p + '/'));
 }
 
-async function readLimitedRequestText(request: Request, maxBytes: number): Promise<{ ok: boolean; text: string; reason?: string }> {
-  const body = request.clone().body;
-  if (!body) return { ok: true, text: '' };
+type ForwardBody = { body: BodyInit | null };
+function cancelForwardBody(state: ForwardBody): void {
+  const body = state.body;
+  state.body = null;
+  if (body instanceof ReadableStream) discardBody(body);
+}
+function discardBody(body: ReadableStream | null): void {
+  if (body) void body.cancel().catch(() => console.error('[body-inspection] cancellation failed'));
+}
+type InspectedBody = { body: Uint8Array | ReadableStream<Uint8Array>; bytes?: Uint8Array };
 
+async function readBoundedBody(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<InspectedBody> {
   const reader = body.getReader();
-  const decoder = new TextDecoder();
+  const chunks: Uint8Array[] = [];
   let total = 0;
-  let text = '';
-
-  while (true) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    total += chunk.value.byteLength;
-    if (total > maxBytes) {
-      try { await reader.cancel(); } catch (_e) { /* ignore */ }
-      return { ok: false, text: '', reason: 'GraphQL body too large' };
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) {
+        reader.releaseLock();
+        const bytes = chunks.length === 1 ? chunks[0] : new Uint8Array(total);
+        if (chunks.length !== 1) {
+          let offset = 0;
+          for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+        }
+        return { body: bytes, bytes };
+      }
+      chunks.push(part.value);
+      total += part.value.byteLength;
+      if (total > maxBytes) break;
     }
-    text += decoder.decode(chunk.value, { stream: true });
-  }
-  text += decoder.decode();
-  return { ok: true, text };
+  } catch (error) { reader.releaseLock(); throw error; }
+  // Keep one owner: replay exactly the inspected prefix, then pull the remainder
+  // only as the origin/client consumes it. No tee branch can buffer independently.
+  let index = 0;
+  const replay = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (index < chunks.length) {
+        const chunk = chunks[index];
+        chunks[index++] = new Uint8Array(0);
+        controller.enqueue(chunk);
+        return;
+      }
+      try {
+        const part = await reader.read();
+        if (part.done) { reader.releaseLock(); controller.close(); }
+        else controller.enqueue(part.value);
+      } catch (error) { reader.releaseLock(); controller.error(error); }
+    },
+    async cancel(reason) { try { await reader.cancel(reason); } finally { reader.releaseLock(); } },
+  });
+  return { body: replay };
+}
+
+async function readLimitedRequestText(request: Request, state: ForwardBody, maxBytes: number): Promise<{ ok: boolean; text: string; reason?: string }> {
+  if (!request.body) return { ok: true, text: '' };
+  const inspected = await readBoundedBody(request.body, maxBytes);
+  state.body = inspected.body;
+  if (!inspected.bytes) return { ok: false, text: '', reason: 'GraphQL body too large' };
+  return { ok: true, text: new TextDecoder().decode(inspected.bytes) };
 }
 
 function extractGraphqlQuery(bodyText: string, contentType: string): { ok: boolean; query: string; reason?: string } {
@@ -367,15 +430,33 @@ function extractGraphqlQuery(bodyText: string, contentType: string): { ok: boole
 }
 
 function isGraphqlNameStart(ch: string): boolean {
-  return typeof ch === 'string' && ch.length === 1 && /[A-Za-z_]/.test(ch);
+  if (typeof ch !== 'string' || ch.length !== 1) return false;
+  const code = ch.charCodeAt(0);
+  return code === 95 || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 }
 
 function isGraphqlNameChar(ch: string): boolean {
-  return typeof ch === 'string' && ch.length === 1 && /[A-Za-z0-9_]/.test(ch);
+  if (typeof ch !== 'string' || ch.length !== 1) return false;
+  const code = ch.charCodeAt(0);
+  return code === 95 || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
 }
 
+function skipGraphqlWhitespace(query: string, start: number): number {
+  if (query.startsWith('                ', start)) {
+    // Native scanning helps long padding; short separators avoid a slice/search per field.
+    const next = query.slice(start).search(/\S/);
+    return next < 0 ? query.length : start + next;
+  }
+  while (start < query.length) {
+    const ws = query.charCodeAt(start);
+    if (ws !== 32 && (ws < 9 || ws > 13) && (ws < 128 || !/\s/.test(query[start]))) break;
+    start++;
+  }
+  return start;
+}
+
+const graphqlKeywords = new Set(['query', 'mutation', 'subscription', 'fragment', 'on', 'true', 'false', 'null']);
 function scanGraphqlQuery(query: string, guard: any): GraphqlScanResult {
-  const keywords = new Set(['query', 'mutation', 'subscription', 'fragment', 'on', 'true', 'false', 'null']);
   let depth = 0;
   let maxDepth = 0;
   let aliases = 0;
@@ -386,6 +467,8 @@ function scanGraphqlQuery(query: string, guard: any): GraphqlScanResult {
 
   while (i < query.length) {
     const ch = query[i];
+
+    if (ch === ' ') { i = skipGraphqlWhitespace(query, i); continue; }
 
     if (ch === '#') {
       while (i < query.length && query[i] !== '\n' && query[i] !== '\r') i++;
@@ -444,10 +527,9 @@ function scanGraphqlQuery(query: string, guard: any): GraphqlScanResult {
       i++;
       while (i < query.length && isGraphqlNameChar(query[i])) i++;
       const name = query.slice(start, i);
-      let j = i;
-      while (j < query.length && /\s/.test(query[j])) j++;
+      const j = skipGraphqlWhitespace(query, i);
 
-      if (selectionDepth > 0 && !keywords.has(name) && prevToken !== '$' && prevToken !== '@') {
+      if (selectionDepth > 0 && !graphqlKeywords.has(name) && prevToken !== '$' && prevToken !== '@') {
         if (query[j] === ':') {
           aliases++;
           if (aliases > guard.maxAliases) {
@@ -461,6 +543,7 @@ function scanGraphqlQuery(query: string, guard: any): GraphqlScanResult {
         }
       }
       prevToken = name;
+      i = j;
       continue;
     }
 
@@ -475,11 +558,11 @@ function scanGraphqlQuery(query: string, guard: any): GraphqlScanResult {
   return { ok: true, depth: maxDepth, aliases, fields };
 }
 
-async function enforceGraphqlGuard(request: Request, pathname: string, ctx: ReqCtx): Promise<Response | null> {
+async function enforceGraphqlGuard(request: Request, state: ForwardBody, pathname: string, ctx: ReqCtx): Promise<Response | null> {
   const guard = CFG.graphqlGuard;
   if (!guard || request.method !== 'POST' || !isGraphqlPath(pathname)) return null;
 
-  const body = await readLimitedRequestText(request, guard.maxBodyBytes || 65536);
+  const body = await readLimitedRequestText(request, state, guard.maxBodyBytes || 65536);
   let scan: GraphqlScanResult;
   if (!body.ok) {
     scan = { ok: false, reason: body.reason || 'GraphQL body too large', depth: 0, aliases: 0, fields: 0 };
@@ -542,10 +625,17 @@ function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-async function hmacSha256Base64Url(secret: string, message: string): Promise<string> {
-  const keyData = new TextEncoder().encode(secret);
+async function hmacSha256Base64Url(secret: string, message: string, owner: object): Promise<string> {
+  let entry = hmacKeys.get(owner);
+  if (!entry || entry.secret !== secret) {
+    const key = crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    entry = { secret, key };
+    hmacKeys.set(owner, entry);
+    // Failed and superseded imports must never replace a newer secret's state.
+    void key.catch(() => { if (hmacKeys.get(owner) === entry) hmacKeys.delete(owner); });
+  }
+  const key = await entry.key;
   const msgData = new TextEncoder().encode(message);
-  const key = await crypto.subtle.importKey('raw', keyData, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, msgData);
   const bytes = new Uint8Array(sig);
   let binary = '';
@@ -649,26 +739,62 @@ async function fetchJwks(
     throw new Error('JWKS fetch skipped (negative cache): ' + neg.reason);
   }
 
+  let state = jwksRefreshState.get(jwksUrl);
+  if (!state) {
+    state = { windowStartedAt: now, attempts: 0 };
+    jwksRefreshState.set(jwksUrl, state);
+  }
+  if (!state.inFlight) {
+    // A blocked request must not slide the boundary and starve rotation.
+    if (now - state.windowStartedAt >= JWKS_REFRESH_WINDOW_MS) {
+      state.windowStartedAt = now;
+      state.attempts = 0;
+    }
+    if (state.attempts >= JWKS_REFRESH_MAX_ATTEMPTS) {
+      if (cached && now - cached.fetchedAt < ttlSec * 1000) return cached.keys;
+      // Throttling alone does not authorize use of expired keys.
+      throw new Error('JWKS refresh window exhausted');
+    }
+    state.attempts++;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), JWKS_FETCH_TIMEOUT_MS);
+    state.inFlight = (async () => {
+      try {
+        // This compatibility date's workerd rejects `error`. Never follow a 3xx,
+        // attacker who briefly controls the JWKS host cannot redirect us to a
+        // cloud-metadata endpoint or a different tenant's IdP.
+        const res = await fetch(jwksUrl, { method: 'GET', redirect: 'manual', signal: controller.signal });
+        if (!res.ok) {
+          discardBody(res.body);
+          throw new Error('Failed to fetch JWKS: ' + res.status);
+        }
+        const bodyText = await readLimitedResponseText(res, JWKS_MAX_BODY_BYTES);
+        const keys = validateJwksKeys(JSON.parse(bodyText));
+        jwksCache.set(jwksUrl, { fetchedAt: Date.now(), keys });
+        jwksNegativeCache.delete(jwksUrl);
+        return keys;
+      } catch (err: any) {
+        jwksNegativeCache.set(jwksUrl, { failedAt: Date.now(), reason: err?.message || 'unknown' });
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+  }
+  const inFlight = state.inFlight;
   try {
-    // `redirect: 'error'` forces Workers' fetch to refuse any 3xx, so an
-    // attacker who briefly controls the JWKS host cannot redirect us to a
-    // cloud-metadata endpoint or a different tenant's IdP.
-    const res = await fetch(jwksUrl, { method: 'GET', redirect: 'error' });
-    if (!res.ok) throw new Error('Failed to fetch JWKS: ' + res.status);
-    const bodyText = await readLimitedResponseText(res, JWKS_MAX_BODY_BYTES);
-    const keys = validateJwksKeys(JSON.parse(bodyText));
-    jwksCache.set(jwksUrl, { fetchedAt: now, keys });
-    jwksNegativeCache.delete(jwksUrl);
-    return keys;
+    return await inFlight;
   } catch (err: any) {
-    jwksNegativeCache.set(jwksUrl, { failedAt: now, reason: err?.message || 'unknown' });
-    // Stale-if-error: keep serving the last known-good keys during the
-    // stale-if-error window so an IdP outage doesn't cause 100% 401.
-    if (cached && (now - cached.fetchedAt) < staleWindowMs) {
+    // Network work is shared, but different gates can impose different TTLs.
+    // Judge stale eligibility separately for every caller after a real failure.
+    if (cached && Date.now() - cached.fetchedAt < staleWindowMs) {
       console.log('[jwks] refresh failed, serving stale keys:', err?.message);
       return cached.keys;
     }
     throw err;
+  } finally {
+    // Neither fulfilled nor rejected work is retained across refreshes.
+    if (state.inFlight === inFlight) state.inFlight = undefined;
   }
 }
 
@@ -726,7 +852,7 @@ async function verifyJwt(gate: any, token: string, env: WorkerEnv): Promise<{ va
   if (gate.algorithm === 'HS256') {
     const secret = env[gate.secret_env] || '';
     if (!secret) return { valid: false, error: 'JWT secret not configured' };
-    const expected = await hmacSha256Base64Url(secret, signData);
+    const expected = await hmacSha256Base64Url(secret, signData, gate);
     if (!timingSafeEqual(expected, signatureB64)) return { valid: false, error: 'Invalid signature' };
     return { valid: true, payload };
   }
@@ -734,35 +860,27 @@ async function verifyJwt(gate: any, token: string, env: WorkerEnv): Promise<{ va
   if (gate.algorithm === 'RS256') {
     if (!gate.jwks_url) return { valid: false, error: 'JWKS URL missing' };
     try {
-      const kidKey = gate.jwks_url + '\0' + String(header.kid || '');
-      const kidMissAt = jwksKidMissCache.get(kidKey);
-      if (kidMissAt && (Date.now() - kidMissAt) < JWKS_KID_MISS_TTL_MS) {
-        return { valid: false, error: 'JWK key not found' };
-      }
-
       const ttl = gate.cache_ttl_sec || 3600;
       let keys = await fetchJwks(gate.jwks_url, ttl);
       let jwk = keys.find((k) => isMatchingRs256Jwk(k, header.kid));
       // Key rotation: unknown kid → refresh once WITHOUT deleting the cache
-      // first, so a failed IdP fetch still has stale-if-error insurance. Random
-      // kids are then negatively cached to stop fetch amplification.
+      // first, so a failed IdP fetch still has stale-if-error insurance. All
+      // kids share the endpoint's fixed refresh budget and in-flight work.
       if (!jwk) {
         keys = await fetchJwks(gate.jwks_url, ttl, { forceRefresh: true });
         jwk = keys.find((k) => isMatchingRs256Jwk(k, header.kid));
       }
       if (!jwk) {
-        jwksKidMissCache.set(kidKey, Date.now());
         return { valid: false, error: 'JWK key not found' };
       }
-      jwksKidMissCache.delete(kidKey);
 
-      const verifyKey = await crypto.subtle.importKey(
-        'jwk',
-        jwk,
-        { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-        false,
-        ['verify'],
-      );
+      let imported = rsaVerifyKeys.get(jwk);
+      if (!imported) {
+        imported = crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+        rsaVerifyKeys.set(jwk, imported);
+        void imported.catch(() => { if (rsaVerifyKeys.get(jwk) === imported) rsaVerifyKeys.delete(jwk); });
+      }
+      const verifyKey = await imported;
       const ok = await crypto.subtle.verify(
         'RSASSA-PKCS1-v1_5',
         verifyKey,
@@ -801,7 +919,7 @@ async function verifySignedUrl(gate: any, url: URL, env: WorkerEnv): Promise<{ v
   if (!secret) return { valid: false, error: 'URL signing secret not configured' };
 
   const signData = canonicalSignedUrlPayload(url.pathname, url.searchParams, gate.signature_param || 'sig');
-  const expected = await hmacSha256Base64Url(secret, signData);
+  const expected = await hmacSha256Base64Url(secret, signData, gate);
   if (!timingSafeEqual(expected, sig)) return { valid: false, error: 'Invalid signature' };
   return { valid: true, nonce };
 }
@@ -843,15 +961,16 @@ function canonicalOriginAuthInput(request: Request, url: URL, auth: any, timesta
   const values: Record<string, string> = {
     method: String(request.method || '').toUpperCase(),
     path: url.pathname || '/',
-    query: canonicalOriginAuthQuery(url.searchParams),
+    query: '',
     body: bodyHash || '',
     timestamp,
     nonce,
   };
-  return originAuthSignedComponents(auth).map((component) => values[component] || '').join('\n');
+  return originAuthSignedComponents(auth).map((component) => component === 'query'
+    ? canonicalOriginAuthQuery(url.searchParams) : values[component] || '').join('\n');
 }
 
-async function sha256HexBytes(input: ArrayBuffer): Promise<string> {
+async function sha256HexBytes(input: BufferSource): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', input);
   const bytes = new Uint8Array(digest);
   let hex = '';
@@ -969,7 +1088,7 @@ async function verifyChallengeCookie(request: Request, env: WorkerEnv, ua: strin
   const sig = parts[1];
   if (!Number.isFinite(exp) || Math.floor(Date.now() / 1000) > exp) return false;
   const uaHash = await challengeUaBinding(ua);
-  const expected = await hmacSha256Base64Url(secret, String(exp) + ':' + uaHash);
+  const expected = await hmacSha256Base64Url(secret, String(exp) + ':' + uaHash, ch);
   return timingSafeEqual(expected, sig);
 }
 
@@ -988,7 +1107,7 @@ async function verifyChallengeSolution(url: URL, env: WorkerEnv, ua: string): Pr
   const exp = Number(expRaw);
   if (!Number.isFinite(exp) || Math.floor(Date.now() / 1000) > exp) return false;
   const uaHash = await challengeUaBinding(ua);
-  const expectedSig = await hmacSha256Base64Url(secret, seed + ':' + expRaw + ':' + uaHash);
+  const expectedSig = await hmacSha256Base64Url(secret, seed + ':' + expRaw + ':' + uaHash, ch);
   if (!timingSafeEqual(expectedSig, sig)) return false;
   const difficulty = Math.max(1, Math.min(4, Number(ch.difficulty) || 3));
   const digest = await sha256Hex(seed + ':' + nonce);
@@ -1019,7 +1138,7 @@ async function challengeResponse(url: URL, env: WorkerEnv, ua: string, ctx: ReqC
   const seed = randomChallengeSeed();
   const exp = String(Math.floor(Date.now() / 1000) + Math.min(300, Math.max(60, Number(ch.ttlSec) || 900)));
   const uaHash = await challengeUaBinding(ua);
-  const sig = await hmacSha256Base64Url(secret, seed + ':' + exp + ':' + uaHash);
+  const sig = await hmacSha256Base64Url(secret, seed + ':' + exp + ':' + uaHash, ch);
   const target = removeChallengeParams(url).toString();
   const difficulty = Math.max(1, Math.min(4, Number(ch.difficulty) || 3));
   const payload = JSON.stringify({ seed, exp, sig, target, difficulty }).replace(/</g, '\\u003c');
@@ -1093,7 +1212,7 @@ async function handleChallenge(request: Request, url: URL, env: WorkerEnv, ua: s
     const exp = Math.floor(Date.now() / 1000) + ttl;
     const uaHash = await challengeUaBinding(ua);
     const secret = env[ch.secretEnv || 'CHALLENGE_SECRET'] || '';
-    const sig = await hmacSha256Base64Url(secret, String(exp) + ':' + uaHash);
+    const sig = await hmacSha256Base64Url(secret, String(exp) + ':' + uaHash, ch);
     return new Response(null, {
       status: 302,
       headers: {
@@ -1147,9 +1266,8 @@ function luhnOk(value: string): boolean {
 }
 
 function replaceAllWithDetector(input: string, re: RegExp, detector: string, mask: string, detectors: Set<string>): string {
-  const flags = re.flags.indexOf('g') === -1 ? re.flags + 'g' : re.flags;
-  const globalRe = new RegExp(re.source, flags);
-  return input.replace(globalRe, (match: string) => {
+  re.lastIndex = 0;
+  return input.replace(re, (match: string) => {
     detectors.add(detector);
     return mask;
   });
@@ -1179,9 +1297,7 @@ function scanAndMaskDlp(input: string): DlpScanResult {
     });
   }
 
-  const customRegexes: RegExp[] = Array.isArray(RESPONSE_CFG.responseDlpCustomRegexes)
-    ? RESPONSE_CFG.responseDlpCustomRegexes
-    : [];
+  const customRegexes = dlpGlobalRegexes;
   const customNames: string[] = dlp.detectors && Array.isArray(dlp.detectors.customRegexNames)
     ? dlp.detectors.customRegexNames
     : [];
@@ -1219,6 +1335,7 @@ async function applyResponseDlp(out: Response, ctx: ReqCtx): Promise<Response> {
       responseDlpLog(action, scan.detectors, ctx, 'header:' + name, blockStatus);
       out.headers.set('X-Edge-DLP', action);
       if (action === 'block') {
+        discardBody(out.body);
         return new Response(dlp.blockBody || 'Response blocked by edge DLP', {
           status: blockStatus,
           headers: { 'Cache-Control': 'no-store', 'X-Edge-DLP': 'block' },
@@ -1230,32 +1347,12 @@ async function applyResponseDlp(out: Response, ctx: ReqCtx): Promise<Response> {
 
   if (!dlpCanInspectBody(out)) return out;
   const maxBytes = Number(dlp.body.maxBytes) || 32768;
-  const clone = out.clone();
-  const reader = clone.body && clone.body.getReader();
-  if (!reader) return out;
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-  while (true) {
-    const part = await reader.read();
-    if (part.done) break;
-    totalBytes += part.value.byteLength;
-    if (totalBytes > maxBytes) {
-      // Stop consuming the clone as soon as the policy inspection budget is
-      // exceeded. This bounds Worker memory independently of origin honesty.
-      await reader.cancel();
-      return out;
-    }
-    chunks.push(part.value);
-  }
-  const bodyBytes = new Uint8Array(totalBytes);
-  let bodyOffset = 0;
-  for (const chunk of chunks) {
-    bodyBytes.set(chunk, bodyOffset);
-    bodyOffset += chunk.byteLength;
-  }
-  const text = new TextDecoder().decode(bodyBytes);
+  if (!out.body) return out;
+  const inspected = await readBoundedBody(out.body, maxBytes);
+  if (!inspected.bytes) return new Response(inspected.body, out);
+  const text = new TextDecoder().decode(inspected.bytes);
   const scan = scanAndMaskDlp(text);
-  if (!scan.matched) return out;
+  if (!scan.matched) return new Response(inspected.bytes, out);
   responseDlpLog(action, scan.detectors, ctx, 'body', blockStatus);
   out.headers.set('X-Edge-DLP', action);
   if (action === 'block') {
@@ -1264,7 +1361,7 @@ async function applyResponseDlp(out: Response, ctx: ReqCtx): Promise<Response> {
       headers: { 'Cache-Control': 'no-store', 'X-Edge-DLP': 'block' },
     });
   }
-  if (action === 'report_only') return out;
+  if (action === 'report_only') return new Response(inspected.bytes, out);
   const maskedHeaders = new Headers(out.headers);
   maskedHeaders.delete('content-length');
   maskedHeaders.set('X-Edge-DLP', 'mask');
@@ -1279,12 +1376,20 @@ export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     const rawPathname = rawPathnameFromRequestUrl(request.url);
-    const ctx = reqCtx(request);
+    const ctx = reqCtx(request, url.pathname);
     // This key intentionally precedes correlation-ID minting so random IDs do
     // not make repeated requests enter different sample buckets.
-    const allowSamplingKey = allowSampleKey(ctx);
+    const allowSamplingKey = /* {{FEATURE_ALLOW_SAMPLING_KEY}} */ true ? allowSampleKey(ctx) : '';
 
-    const preflight = handleCorsPreflight(request);
+    // Also guard framework routes and preflight; empty header values count.
+    for (const header of CFG.blockedHeaders) {
+      if (request.headers.has(header)) {
+        const blocked = shouldBlock(403, 'Forbidden Header', ctx);
+        if (blocked) return blocked;
+      }
+    }
+
+    const preflight = /* {{FEATURE_CORS_REQUEST}} */ true ? handleCorsPreflight(request) : null;
     if (preflight) return preflight;
 
     // Host allowlist — reject requests whose Host does not match before running
@@ -1326,9 +1431,11 @@ export default {
 
     // Header count cap (issue #9). Applied before path normalization because
     // origins that parse header maps don't care about URI shape.
+    let headerCount = 0, headerSize = 0;
+    if (CFG.maxHeaderCount > 0 || CFG.maxHeaderSize > 0) {
+      request.headers.forEach((value, key) => { headerCount++; headerSize += key.length + value.length; });
+    }
     if (CFG.maxHeaderCount && CFG.maxHeaderCount > 0) {
-      let headerCount = 0;
-      request.headers.forEach(() => { headerCount++; });
       if (headerCount > CFG.maxHeaderCount) {
         const r = shouldBlock(431, 'Request Header Fields Too Large', ctx);
         if (r) return r;
@@ -1336,11 +1443,7 @@ export default {
     }
 
     if (CFG.maxHeaderSize > 0) {
-      let totalSize = 0;
-      request.headers.forEach((value, key) => {
-        totalSize += key.length + value.length;
-      });
-      if (totalSize > CFG.maxHeaderSize) {
+      if (headerSize > CFG.maxHeaderSize) {
         const r = shouldBlock(431, 'Request Header Fields Too Large', ctx);
         if (r) return r;
       }
@@ -1351,8 +1454,9 @@ export default {
       const r = shouldBlock(414, 'URI Too Long', ctx);
       if (r) return r;
     }
-    const parts = qs ? qs.split('&') : [];
-    if (parts.length > CFG.maxQueryParams) {
+    let queryCount = qs ? 1 : 0;
+    for (let i = qs.indexOf('&'); i !== -1; i = qs.indexOf('&', i + 1)) queryCount++;
+    if (queryCount > CFG.maxQueryParams) {
       const r = shouldBlock(400, 'Too many query params', ctx);
       if (r) return r;
     }
@@ -1378,7 +1482,9 @@ export default {
       url.pathname = canonical;
     }
 
-    const normalizedPathBlock = blockIfPathPattern(url.pathname, ctx);
+    // Identical input already passed; monitor must retain both sets of diagnostics.
+    const normalizedPathBlock = CFG.mode !== 'monitor' && url.pathname === rawPathname
+      ? null : blockIfPathPattern(url.pathname, ctx);
     if (normalizedPathBlock) return normalizedPathBlock;
 
     for (const h of CFG.requiredHeaders) {
@@ -1395,7 +1501,7 @@ export default {
       if (r) return r;
     }
     const uaLower = ua.toLowerCase();
-    const challenge = await handleChallenge(request, url, env, ua, uaLower, ctx);
+    const challenge = /* {{FEATURE_CHALLENGE}} */ true ? await handleChallenge(request, url, env, ua, uaLower, ctx) : null;
     if (challenge) return challenge;
 
     for (const s of CFG.uaDenyContains) {
@@ -1405,58 +1511,59 @@ export default {
       }
     }
 
-    for (const k of CFG.dropQueryKeys) url.searchParams.delete(k);
+    // Preserve delete()'s serialization behavior when configured keys are absent.
+    if (CFG.dropQueryKeys.size > 0) {
+      const params = url.searchParams;
+      for (const key of CFG.dropQueryKeys) if (params.has(key)) params.delete(key);
+      url.search = params.toString();
+    }
 
-    const graphqlGuardResponse = await enforceGraphqlGuard(request, url.pathname, ctx);
-    if (graphqlGuardResponse) return graphqlGuardResponse;
+    const bodyState: ForwardBody = { body: request.body };
+    try {
+      const graphqlGuardResponse = /* {{FEATURE_GRAPHQL}} */ true ? await enforceGraphqlGuard(request, bodyState, url.pathname, ctx) : null;
+      if (graphqlGuardResponse) return graphqlGuardResponse;
 
-    // Nonce to forward to origin after a successful signed_url verification.
-    // Collected here and attached when we build the origin-facing Request.
-    let signedUrlNonce: string | null = null;
-    for (const gate of CFG.authGates) {
-      // signed_url gates may opt into exact_path matching to prevent a signature
-      // for /assets/ from being replayed against /assets/other-file.
-      const useExact = gate.type === 'signed_url' && gate.exact_path === true;
-      const isProtected = useExact
-        ? gate.protectedPrefixes.some((p: string) => pathMatchesExact(url.pathname, p))
-        : gate.protectedPrefixes.some((p: string) => pathMatchesPrefix(url.pathname, p));
-      if (!isProtected) continue;
+      // Nonce to forward to origin after a successful signed_url verification.
+      // Collected here and attached when we build the origin-facing Request.
+      let signedUrlNonce: string | null = null;
+      const matchPath = normalizeForMatch(url.pathname);
+      // One character beyond the longest key preserves the '/' boundary. Keep
+      // the full matchPath for exact signed URLs and the forwarded URL below.
+      const gateIds = CFG.authGateIndex ? pathCandidates(matchPath.slice(0, CFG.authGateIndexMaxLength + 1), CFG.authGateIndex) : authGateIds;
+      for (const gateIndex of gateIds) {
+        const gate = CFG.authGates[gateIndex];
+        const prefixes = authMatchPrefixes[gateIndex];
+        // signed_url gates may opt into exact_path matching to prevent a signature
+        // for /assets/ from being replayed against /assets/other-file.
+        const useExact = gate.type === 'signed_url' && gate.exact_path === true;
+        // Indexed candidates already satisfy prefix matching; exact signed URLs
+        // still need the narrower check before any credential verification.
+        const isProtected = useExact
+          ? prefixes.some((p: string) => pathMatchesExact(matchPath, p))
+          : (CFG.authGateIndex ? true : prefixes.some((p: string) => pathMatchesPrefix(matchPath, p)));
+        if (!isProtected) continue;
 
-      if (gate.type === 'static_token') {
-        const tok = request.headers.get(gate.tokenHeaderName) || '';
-        const expectedToken = env[gate.tokenEnv] || '';
-        if (!expectedToken) {
-          console.error('[auth] static_token env missing:', gate.tokenEnv);
-          return shouldBlockAuth(503, 'Auth misconfigured', ctx);
-        }
-        if (!timingSafeEqual(tok, expectedToken)) {
-          return shouldBlockAuth(401, 'Unauthorized', ctx);
-        }
-      } else if (gate.type === 'basic_auth') {
-        const authHeader = request.headers.get('authorization') || '';
-        const expectedCreds = env[gate.credentialsEnv] || '';
-        if (!expectedCreds) {
-          console.error('[auth] basic_auth env missing:', gate.credentialsEnv);
-          return shouldBlockAuth(503, 'Auth misconfigured', ctx);
-        }
-        if (!authHeader.startsWith('Basic ')) {
-          logEvent(CFG.mode === 'monitor' ? 'monitor' : 'block', {
-            status: 401,
-            block_reason: 'Missing Basic auth',
-            method: ctx.method,
-            uri: ctx.uri,
-            correlation_id: ctx.correlationId,
-          });
-          return new Response('Unauthorized', {
-            status: 401,
-            headers: { 'WWW-Authenticate': 'Basic realm="Protected"', 'Cache-Control': 'no-store' },
-          });
-        } else {
-          const provided = authHeader.slice(6);
-          if (!timingSafeEqual(provided, expectedCreds)) {
+        if (/* {{FEATURE_STATIC_TOKEN}} */ true && gate.type === 'static_token') {
+          const tok = request.headers.get(gate.tokenHeaderName) || '';
+          const expectedToken = env[gate.tokenEnv] || '';
+          if (!expectedToken) {
+            console.error('[auth] static_token env missing:', gate.tokenEnv);
+            return shouldBlockAuth(503, 'Auth misconfigured', ctx);
+          }
+          if (!timingSafeEqual(tok, expectedToken)) {
+            return shouldBlockAuth(401, 'Unauthorized', ctx);
+          }
+        } else if (/* {{FEATURE_BASIC_AUTH}} */ true && gate.type === 'basic_auth') {
+          const authHeader = request.headers.get('authorization') || '';
+          const expectedCreds = env[gate.credentialsEnv] || '';
+          if (!expectedCreds) {
+            console.error('[auth] basic_auth env missing:', gate.credentialsEnv);
+            return shouldBlockAuth(503, 'Auth misconfigured', ctx);
+          }
+          if (!authHeader.startsWith('Basic ')) {
             logEvent(CFG.mode === 'monitor' ? 'monitor' : 'block', {
               status: 401,
-              block_reason: 'Invalid Basic auth credentials',
+              block_reason: 'Missing Basic auth',
               method: ctx.method,
               uri: ctx.uri,
               correlation_id: ctx.correlationId,
@@ -1465,255 +1572,282 @@ export default {
               status: 401,
               headers: { 'WWW-Authenticate': 'Basic realm="Protected"', 'Cache-Control': 'no-store' },
             });
+          } else {
+            const provided = authHeader.slice(6);
+            if (!timingSafeEqual(provided, expectedCreds)) {
+              logEvent(CFG.mode === 'monitor' ? 'monitor' : 'block', {
+                status: 401,
+                block_reason: 'Invalid Basic auth credentials',
+                method: ctx.method,
+                uri: ctx.uri,
+                correlation_id: ctx.correlationId,
+              });
+              return new Response('Unauthorized', {
+                status: 401,
+                headers: { 'WWW-Authenticate': 'Basic realm="Protected"', 'Cache-Control': 'no-store' },
+              });
+            }
           }
-        }
-      } else if (gate.type === 'jwt') {
-        const authHeader = request.headers.get('authorization') || '';
-        if (!authHeader.startsWith('Bearer ')) {
-          return shouldBlockAuth(401, 'Missing or invalid Authorization header', ctx);
-        }
-        const token = authHeader.slice(7);
-        const verified = await verifyJwt(gate, token, env);
-        if (!verified.valid) {
-          return shouldBlockAuth(401, verified.error || 'Invalid token', ctx);
-        }
-        if (CFG.obs && CFG.obs.auditLogAuth) {
-          const rawSub = (verified.payload && verified.payload.sub) || '';
-          logEvent('audit', {
-            auth_event: 'auth_pass',
-            gate_type: 'jwt',
-            gate_name: gate.name || '',
-            sub: CFG.obs.auditHashSub ? await hashSub(rawSub) : rawSub,
-            method: ctx.method,
-            uri: ctx.uri,
-            correlation_id: ctx.correlationId,
-          });
-        }
-      } else if (gate.type === 'signed_url') {
-        const verified = await verifySignedUrl(gate, url, env);
-        if (!verified.valid) {
-          return shouldBlockAuth(403, verified.error || 'Invalid signature', ctx);
-        }
-        if (gate.nonce_param && verified.nonce) {
-          signedUrlNonce = verified.nonce;
-        }
-        if (CFG.obs && CFG.obs.auditLogAuth) {
-          logEvent('audit', {
-            auth_event: 'auth_pass',
-            gate_type: 'signed_url',
-            gate_name: gate.name || '',
-            method: ctx.method,
-            uri: ctx.uri,
-            correlation_id: ctx.correlationId,
-          });
+        } else if (/* {{FEATURE_JWT}} */ true && gate.type === 'jwt') {
+          const authHeader = request.headers.get('authorization') || '';
+          if (!authHeader.startsWith('Bearer ')) {
+            return shouldBlockAuth(401, 'Missing or invalid Authorization header', ctx);
+          }
+          const token = authHeader.slice(7);
+          const verified = await verifyJwt(gate, token, env);
+          if (!verified.valid) {
+            return shouldBlockAuth(401, verified.error || 'Invalid token', ctx);
+          }
+          if (CFG.obs && CFG.obs.auditLogAuth) {
+            const rawSub = (verified.payload && verified.payload.sub) || '';
+            logEvent('audit', {
+              auth_event: 'auth_pass',
+              gate_type: 'jwt',
+              gate_name: gate.name || '',
+              sub: CFG.obs.auditHashSub ? await hashSub(rawSub) : rawSub,
+              method: ctx.method,
+              uri: ctx.uri,
+              correlation_id: ctx.correlationId,
+            });
+          }
+        } else if (/* {{FEATURE_SIGNED_URL}} */ true && gate.type === 'signed_url') {
+          const verified = await verifySignedUrl(gate, url, env);
+          if (!verified.valid) {
+            return shouldBlockAuth(403, verified.error || 'Invalid signature', ctx);
+          }
+          if (gate.nonce_param && verified.nonce) {
+            signedUrlNonce = verified.nonce;
+          }
+          if (CFG.obs && CFG.obs.auditLogAuth) {
+            logEvent('audit', {
+              auth_event: 'auth_pass',
+              gate_type: 'signed_url',
+              gate_name: gate.name || '',
+              method: ctx.method,
+              uri: ctx.uri,
+              correlation_id: ctx.correlationId,
+            });
+          }
         }
       }
-    }
 
-    const forwardHeaders = new Headers(request.headers);
-    // Strip any client-supplied edge-auth marker before forwarding to origin.
-    // Only the edge is allowed to assert this; trusting an incoming value
-    // would let a client spoof authenticated state.
-    forwardHeaders.delete('x-edge-authenticated');
-    // Never trust a viewer-provided nonce. Mint it before origin fetch so the
-    // origin can apply the same nonce to the HTML it returns.
-    forwardHeaders.delete('x-csp-nonce');
-    let cspNonce = '';
-    if (RESPONSE_CFG.csp_nonce) {
-      const nonceBytes = new Uint8Array(16);
-      crypto.getRandomValues(nonceBytes);
-      cspNonce = btoa(String.fromCharCode(...nonceBytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-      forwardHeaders.set('X-CSP-Nonce', cspNonce);
-    }
-    // Strip client-supplied X-Forwarded-For unless explicitly trusted. The
-    // real client IP is already available via cf-connecting-ip, and a spoofed
-    // XFF value can poison downstream rate limiters, IP allowlists, and logs.
-    if (!CFG.trustForwardedFor) {
-      forwardHeaders.delete('x-forwarded-for');
-    }
-    // Request-smuggling defense: strip hop-by-hop headers before origin
-    // forward. Any client-supplied Transfer-Encoding / Connection / Upgrade
-    // can desynchronize Worker ↔ origin framing (CL.TE, TE.CL, H2.TE) and
-    // smuggle a second request. Cloudflare re-frames the request, so these
-    // headers carry no legitimate meaning from the viewer.
-    for (const h of ['transfer-encoding', 'connection', 'keep-alive', 'te', 'upgrade', 'proxy-connection', 'proxy-authenticate', 'proxy-authorization', 'trailer']) {
-      forwardHeaders.delete(h);
-    }
-    if (CFG.originAuth && (CFG.originAuth.type === 'custom_header' || CFG.originAuth.type === 'hmac_signature')) {
-      const envName = CFG.originAuth.secret_env || '';
-      const secret = envName ? (env[envName] || '') : '';
-      if (secret) {
-        if (CFG.originAuth.type === 'hmac_signature') {
-          const prefix = CFG.originAuth.header_prefix || 'X-CDN-Auth';
-          const timestamp = String(Math.floor(Date.now() / 1000));
-          const nonce = randomOriginAuthNonce();
-          let bodyHash = '';
-          if (CFG.originAuth.include_body_hash === true) {
-            bodyHash = await sha256HexBytes(await request.clone().arrayBuffer());
+      const forwardHeaders = new Headers(request.headers);
+      // Strip any client-supplied edge-auth marker before forwarding to origin.
+      // Only the edge is allowed to assert this; trusting an incoming value
+      // would let a client spoof authenticated state.
+      forwardHeaders.delete('x-edge-authenticated');
+      // Never trust a viewer-provided nonce. Mint it before origin fetch so the
+      // origin can apply the same nonce to the HTML it returns.
+      forwardHeaders.delete('x-csp-nonce');
+      let cspNonce = '';
+      if (/* {{FEATURE_CSP_NONCE}} */ true && RESPONSE_CFG.csp_nonce) {
+        const nonceBytes = new Uint8Array(16);
+        crypto.getRandomValues(nonceBytes);
+        cspNonce = btoa(String.fromCharCode(...nonceBytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        forwardHeaders.set('X-CSP-Nonce', cspNonce);
+      }
+      // Strip client-supplied X-Forwarded-For unless explicitly trusted. The
+      // real client IP is already available via cf-connecting-ip, and a spoofed
+      // XFF value can poison downstream rate limiters, IP allowlists, and logs.
+      if (!CFG.trustForwardedFor) {
+        forwardHeaders.delete('x-forwarded-for');
+      }
+      // Request-smuggling defense: strip hop-by-hop headers before origin
+      // forward. Any client-supplied Transfer-Encoding / Connection / Upgrade
+      // can desynchronize Worker ↔ origin framing (CL.TE, TE.CL, H2.TE) and
+      // smuggle a second request. Cloudflare re-frames the request, so these
+      // headers carry no legitimate meaning from the viewer.
+      for (const h of ['transfer-encoding', 'connection', 'keep-alive', 'te', 'upgrade', 'proxy-connection', 'proxy-authenticate', 'proxy-authorization', 'trailer']) {
+        forwardHeaders.delete(h);
+      }
+      if (/* {{FEATURE_ORIGIN_AUTH}} */ true && CFG.originAuth && (CFG.originAuth.type === 'custom_header' || CFG.originAuth.type === 'hmac_signature')) {
+        const envName = CFG.originAuth.secret_env || '';
+        const secret = envName ? (env[envName] || '') : '';
+        if (secret) {
+          if (/* {{FEATURE_ORIGIN_HMAC}} */ true && CFG.originAuth.type === 'hmac_signature') {
+            const prefix = CFG.originAuth.header_prefix || 'X-CDN-Auth';
+            const timestamp = String(Math.floor(Date.now() / 1000));
+            const nonce = randomOriginAuthNonce();
+            let bodyHash = '';
+            if (CFG.originAuth.include_body_hash === true) {
+              const hadBody = bodyState.body !== null;
+              // The same bytes are signed and forwarded. Temporary Request clones
+              // can let Node's GC finalizer cancel the original tee branch.
+              const buffered = bodyState.body;
+              const bytes = buffered instanceof ArrayBuffer || ArrayBuffer.isView(buffered)
+                ? buffered : await new Response(buffered).arrayBuffer();
+              bodyState.body = hadBody ? bytes : null;
+              bodyHash = await sha256HexBytes(bytes);
+            }
+            const canonical = canonicalOriginAuthInput(request, url, CFG.originAuth, timestamp, nonce, bodyHash);
+            const signature = await hmacSha256Base64Url(secret, canonical, CFG.originAuth);
+            forwardHeaders.set(prefix + '-Timestamp', timestamp);
+            forwardHeaders.set(prefix + '-Nonce', nonce);
+            if (CFG.originAuth.include_body_hash === true) {
+              forwardHeaders.set(prefix + '-Body-SHA256', bodyHash);
+            }
+            forwardHeaders.set(prefix + '-Signature', signature);
+          } else {
+            const headerName = CFG.originAuth.header || 'X-Origin-Verify';
+            forwardHeaders.set(headerName, secret);
           }
-          const canonical = canonicalOriginAuthInput(request, url, CFG.originAuth, timestamp, nonce, bodyHash);
-          const signature = await hmacSha256Base64Url(secret, canonical);
-          forwardHeaders.set(prefix + '-Timestamp', timestamp);
-          forwardHeaders.set(prefix + '-Nonce', nonce);
-          if (CFG.originAuth.include_body_hash === true) {
-            forwardHeaders.set(prefix + '-Body-SHA256', bodyHash);
-          }
-          forwardHeaders.set(prefix + '-Signature', signature);
         } else {
-          const headerName = CFG.originAuth.header || 'X-Origin-Verify';
-          forwardHeaders.set(headerName, secret);
+          console.log(JSON.stringify({
+            ts: new Date().toISOString(),
+            level: 'error',
+            event: 'error',
+            block_reason: 'origin_auth_secret_missing',
+            secret_env: envName,
+            uri: ctx.uri,
+            correlation_id: ctx.correlationId,
+          }));
+          return shouldBlockAuth(503, 'Origin auth misconfigured', ctx);
         }
+      }
+      // Forward signed-URL nonce so origin can enforce single-use. The edge
+      // cannot enforce replay protection statelessly — origin must reject
+      // re-use (SET NX in KV/Redis).
+      if (signedUrlNonce) {
+        forwardHeaders.set('X-Signed-URL-Nonce', signedUrlNonce);
+      }
+
+      // Propagate correlation / trace header so origin logs can join edge logs.
+      // When the header is missing, mint one so every request has a stable ID.
+      let forwardedCorrelationId = ctx.correlationId;
+      if (CFG.obs && CFG.obs.correlationHeader) {
+        const incoming = request.headers.get(CFG.obs.correlationHeader);
+        if (!incoming) {
+          const buf = new Uint8Array(16);
+          crypto.getRandomValues(buf);
+          const id = Array.from(buf, (b: number) => b.toString(16).padStart(2, '0')).join('');
+          forwardHeaders.set(CFG.obs.correlationHeader, id);
+          forwardedCorrelationId = id;
+        }
+      }
+
+      if (/* {{FEATURE_ALLOW_SAMPLING}} */ true) logAllow({ ...ctx, correlationId: forwardedCorrelationId }, allowSamplingKey);
+
+      const res = await fetch(new Request(url.toString(), {
+        method: request.method,
+        headers: forwardHeaders,
+        body: bodyState.body,
+        redirect: request.redirect,
+        ...({ duplex: 'half' } as any),
+      }));
+
+      bodyState.body = null;
+      const out = new Response(res.body, res);
+      const rh = RESPONSE_CFG.headers;
+      if (rh['strict-transport-security']) out.headers.set('Strict-Transport-Security', rh['strict-transport-security']);
+      if (rh['x-content-type-options']) out.headers.set('X-Content-Type-Options', rh['x-content-type-options']);
+      if (rh['referrer-policy']) out.headers.set('Referrer-Policy', rh['referrer-policy']);
+      if (rh['permissions-policy']) out.headers.set('Permissions-Policy', rh['permissions-policy']);
+
+      // Cross-Origin isolation (issue #10). Only emitted when operator opts in.
+      if (RESPONSE_CFG.coop) out.headers.set('Cross-Origin-Opener-Policy', RESPONSE_CFG.coop);
+      if (RESPONSE_CFG.coep) out.headers.set('Cross-Origin-Embedder-Policy', RESPONSE_CFG.coep);
+      if (RESPONSE_CFG.corp) out.headers.set('Cross-Origin-Resource-Policy', RESPONSE_CFG.corp);
+      if (RESPONSE_CFG.reporting_endpoints) out.headers.set('Reporting-Endpoints', RESPONSE_CFG.reporting_endpoints);
+
+      const isAdminPath = RESPONSE_CFG.adminPathIndex ? pathHasMatch(matchPath.slice(0, RESPONSE_CFG.adminPathIndexMaxLength + 1), RESPONSE_CFG.adminPathIndex)
+        : adminMatchPrefixes.some((p: string) => pathMatchesPrefix(matchPath, p));
+      const isAuthPath = RESPONSE_CFG.authPathIndex ? pathHasMatch(matchPath.slice(0, RESPONSE_CFG.authPathIndexMaxLength + 1), RESPONSE_CFG.authPathIndex)
+        : protectedMatchPrefixes.some((p: string) => pathMatchesPrefix(matchPath, p));
+
+      // Per-response CSP nonce (issue #11). crypto.getRandomValues is a CS-PRNG on Workers.
+      if (cspNonce) out.headers.set('X-CSP-Nonce', cspNonce);
+      const applyNonce = (csp: string): string => {
+        if (!csp || !cspNonce) return csp;
+        return csp.split("'nonce-PLACEHOLDER'").join("'nonce-" + cspNonce + "'");
+      };
+
+      if (isAdminPath) {
+        if (RESPONSE_CFG.adminCacheControl) out.headers.set('Cache-Control', RESPONSE_CFG.adminCacheControl);
+        if (RESPONSE_CFG.csp_admin) out.headers.set('Content-Security-Policy', applyNonce(RESPONSE_CFG.csp_admin));
       } else {
-        console.log(JSON.stringify({
-          ts: new Date().toISOString(),
-          level: 'error',
-          event: 'error',
-          block_reason: 'origin_auth_secret_missing',
-          secret_env: envName,
-          uri: ctx.uri,
-          correlation_id: ctx.correlationId,
-        }));
-        return shouldBlockAuth(503, 'Origin auth misconfigured', ctx);
+        if (RESPONSE_CFG.csp_public) out.headers.set('Content-Security-Policy', applyNonce(RESPONSE_CFG.csp_public));
       }
-    }
-    // Forward signed-URL nonce so origin can enforce single-use. The edge
-    // cannot enforce replay protection statelessly — origin must reject
-    // re-use (SET NX in KV/Redis).
-    if (signedUrlNonce) {
-      forwardHeaders.set('X-Signed-URL-Nonce', signedUrlNonce);
-    }
 
-    // Propagate correlation / trace header so origin logs can join edge logs.
-    // When the header is missing, mint one so every request has a stable ID.
-    let forwardedCorrelationId = ctx.correlationId;
-    if (CFG.obs && CFG.obs.correlationHeader) {
-      const incoming = request.headers.get(CFG.obs.correlationHeader);
-      if (!incoming) {
-        const buf = new Uint8Array(16);
-        crypto.getRandomValues(buf);
-        const id = Array.from(buf, (b: number) => b.toString(16).padStart(2, '0')).join('');
-        forwardHeaders.set(CFG.obs.correlationHeader, id);
-        forwardedCorrelationId = id;
+      if (RESPONSE_CFG.csp_report_only) {
+        out.headers.set('Content-Security-Policy-Report-Only', applyNonce(RESPONSE_CFG.csp_report_only));
       }
-    }
 
-    logAllow({ ...ctx, correlationId: forwardedCorrelationId }, allowSamplingKey);
+      // Force no-store + Vary on any auth-gate prefix (issue #8). Broader than adminPathPrefixes
+      // which only fires for the first admin-shaped route.
+      if (RESPONSE_CFG.forceVaryAuth && isAuthPath) {
+        out.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+        out.headers.set('Pragma', 'no-cache');
+        appendVary(out.headers, 'Authorization');
+        appendVary(out.headers, 'Cookie');
+      }
 
-    const res = await fetch(new Request(url.toString(), {
-      method: request.method,
-      headers: forwardHeaders,
-      body: request.body,
-      redirect: request.redirect,
-      ...({ duplex: 'half' } as any),
-    }));
+      // Clear-Site-Data on configured logout paths (issue #20). Only on 2xx/3xx.
+      const status = out.status;
+      const isSuccess = status >= 200 && status < 400;
+      const hitsClearPath = (RESPONSE_CFG.clearSiteDataPaths || []).some((p: string) =>
+        url.pathname === p || url.pathname.startsWith(p + '/'),
+      );
+      if (hitsClearPath && isSuccess) {
+        if (clearSiteDataValue) out.headers.set('Clear-Site-Data', clearSiteDataValue);
+        out.headers.set('Cache-Control', 'no-store');
+      }
 
-    const out = new Response(res.body, res);
-    const rh = RESPONSE_CFG.headers;
-    if (rh['strict-transport-security']) out.headers.set('Strict-Transport-Security', rh['strict-transport-security']);
-    if (rh['x-content-type-options']) out.headers.set('X-Content-Type-Options', rh['x-content-type-options']);
-    if (rh['referrer-policy']) out.headers.set('Referrer-Policy', rh['referrer-policy']);
-    if (rh['permissions-policy']) out.headers.set('Permissions-Policy', rh['permissions-policy']);
+      out.headers.delete('x-powered-by');
+      out.headers.delete('server');
 
-    // Cross-Origin isolation (issue #10). Only emitted when operator opts in.
-    if (RESPONSE_CFG.coop) out.headers.set('Cross-Origin-Opener-Policy', RESPONSE_CFG.coop);
-    if (RESPONSE_CFG.coep) out.headers.set('Cross-Origin-Embedder-Policy', RESPONSE_CFG.coep);
-    if (RESPONSE_CFG.corp) out.headers.set('Cross-Origin-Resource-Policy', RESPONSE_CFG.corp);
-    if (RESPONSE_CFG.reporting_endpoints) out.headers.set('Reporting-Endpoints', RESPONSE_CFG.reporting_endpoints);
+      // Cookie attribute append — multi-cookie aware via getAll/append (issue #13).
+      if (RESPONSE_CFG.cookie_attributes) {
+        const attrs: string[] = [];
+        if (RESPONSE_CFG.cookie_attributes.secure) attrs.push('Secure');
+        if (RESPONSE_CFG.cookie_attributes.http_only) attrs.push('HttpOnly');
+        if (RESPONSE_CFG.cookie_attributes.same_site) attrs.push('SameSite=' + RESPONSE_CFG.cookie_attributes.same_site);
 
-    const isAdminPath = RESPONSE_CFG.adminPathPrefixes.some((p: string) => pathMatchesPrefix(url.pathname, p));
-    const isAuthPath = (RESPONSE_CFG.authProtectedPrefixes || []).some((p: string) => pathMatchesPrefix(url.pathname, p));
-
-    // Per-response CSP nonce (issue #11). crypto.getRandomValues is a CS-PRNG on Workers.
-    if (cspNonce) out.headers.set('X-CSP-Nonce', cspNonce);
-    const applyNonce = (csp: string): string => {
-      if (!csp || !cspNonce) return csp;
-      return csp.split("'nonce-PLACEHOLDER'").join("'nonce-" + cspNonce + "'");
-    };
-
-    if (isAdminPath) {
-      if (RESPONSE_CFG.adminCacheControl) out.headers.set('Cache-Control', RESPONSE_CFG.adminCacheControl);
-      if (RESPONSE_CFG.csp_admin) out.headers.set('Content-Security-Policy', applyNonce(RESPONSE_CFG.csp_admin));
-    } else {
-      if (RESPONSE_CFG.csp_public) out.headers.set('Content-Security-Policy', applyNonce(RESPONSE_CFG.csp_public));
-    }
-
-    if (RESPONSE_CFG.csp_report_only) {
-      out.headers.set('Content-Security-Policy-Report-Only', applyNonce(RESPONSE_CFG.csp_report_only));
-    }
-
-    // Force no-store + Vary on any auth-gate prefix (issue #8). Broader than adminPathPrefixes
-    // which only fires for the first admin-shaped route.
-    if (RESPONSE_CFG.forceVaryAuth && isAuthPath) {
-      out.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-      out.headers.set('Pragma', 'no-cache');
-      appendVary(out.headers, 'Authorization');
-      appendVary(out.headers, 'Cookie');
-    }
-
-    // Clear-Site-Data on configured logout paths (issue #20). Only on 2xx/3xx.
-    const status = out.status;
-    const isSuccess = status >= 200 && status < 400;
-    const hitsClearPath = (RESPONSE_CFG.clearSiteDataPaths || []).some((p: string) =>
-      url.pathname === p || url.pathname.startsWith(p + '/'),
-    );
-    if (hitsClearPath && isSuccess) {
-      const types = (RESPONSE_CFG.clearSiteDataTypes || []).map((t: string) => '"' + t + '"');
-      if (types.length > 0) out.headers.set('Clear-Site-Data', types.join(', '));
-      out.headers.set('Cache-Control', 'no-store');
-    }
-
-    out.headers.delete('x-powered-by');
-    out.headers.delete('server');
-
-    // Cookie attribute append — multi-cookie aware via getAll/append (issue #13).
-    if (RESPONSE_CFG.cookie_attributes) {
-      const attrs: string[] = [];
-      if (RESPONSE_CFG.cookie_attributes.secure) attrs.push('Secure');
-      if (RESPONSE_CFG.cookie_attributes.http_only) attrs.push('HttpOnly');
-      if (RESPONSE_CFG.cookie_attributes.same_site) attrs.push('SameSite=' + RESPONSE_CFG.cookie_attributes.same_site);
-
-      if (attrs.length > 0) {
-        // Workers runtime exposes multiple Set-Cookie via Headers#getSetCookie()
-        // (per the Fetch standard). Fall back to get() on older runtimes.
-        type HeadersWithGetSetCookie = Headers & { getSetCookie?: () => string[] };
-        const h = out.headers as HeadersWithGetSetCookie;
-        const cookies: string[] = typeof h.getSetCookie === 'function'
-          ? h.getSetCookie()
-          : (out.headers.get('set-cookie') ? [out.headers.get('set-cookie') as string] : []);
-        if (cookies.length > 0) {
-          out.headers.delete('set-cookie');
-          const attrStr = attrs.join('; ');
-          for (const cookie of cookies) {
-            const needsSecure = RESPONSE_CFG.cookie_attributes.secure && !/(?:^|; *)Secure(?:;|$)/i.test(cookie);
-            const needsHttpOnly = RESPONSE_CFG.cookie_attributes.http_only && !/(?:^|; *)HttpOnly(?:;|$)/i.test(cookie);
-            const needsSameSite = RESPONSE_CFG.cookie_attributes.same_site && !/(?:^|; *)SameSite=/i.test(cookie);
-            if (needsSecure || needsHttpOnly || needsSameSite) {
-              const missing: string[] = [];
-              if (needsSecure) missing.push('Secure');
-              if (needsHttpOnly) missing.push('HttpOnly');
-              if (needsSameSite) missing.push('SameSite=' + RESPONSE_CFG.cookie_attributes.same_site);
-              out.headers.append('Set-Cookie', cookie + '; ' + missing.join('; '));
-            } else {
-              out.headers.append('Set-Cookie', cookie);
+        if (attrs.length > 0) {
+          // Workers runtime exposes multiple Set-Cookie via Headers#getSetCookie()
+          // (per the Fetch standard). Fall back to get() on older runtimes.
+          type HeadersWithGetSetCookie = Headers & { getSetCookie?: () => string[] };
+          const h = out.headers as HeadersWithGetSetCookie;
+          const cookies: string[] = typeof h.getSetCookie === 'function'
+            ? h.getSetCookie()
+            : (out.headers.get('set-cookie') ? [out.headers.get('set-cookie') as string] : []);
+          if (cookies.length > 0) {
+            out.headers.delete('set-cookie');
+            for (const cookie of cookies) {
+              const needsSecure = RESPONSE_CFG.cookie_attributes.secure && !/(?:^|; *)Secure(?:;|$)/i.test(cookie);
+              const needsHttpOnly = RESPONSE_CFG.cookie_attributes.http_only && !/(?:^|; *)HttpOnly(?:;|$)/i.test(cookie);
+              const needsSameSite = RESPONSE_CFG.cookie_attributes.same_site && !/(?:^|; *)SameSite=/i.test(cookie);
+              if (needsSecure || needsHttpOnly || needsSameSite) {
+                const missing: string[] = [];
+                if (needsSecure) missing.push('Secure');
+                if (needsHttpOnly) missing.push('HttpOnly');
+                if (needsSameSite) missing.push('SameSite=' + RESPONSE_CFG.cookie_attributes.same_site);
+                out.headers.append('Set-Cookie', cookie + '; ' + missing.join('; '));
+              } else {
+                out.headers.append('Set-Cookie', cookie);
+              }
             }
           }
         }
       }
-    }
 
-    if (RESPONSE_CFG.cors) {
-      const origin = request.headers.get('origin') || '';
-      const allowedOrigins = RESPONSE_CFG.cors.allow_origins || [];
-      const isAllowed = allowedOrigins.includes('*') || allowedOrigins.includes(origin);
+      if (/* {{FEATURE_CORS_RESPONSE}} */ true && RESPONSE_CFG.cors) {
+        const origin = request.headers.get('origin') || '';
+        const allowedOrigins = RESPONSE_CFG.cors.allow_origins || [];
+        const isAllowed = allowedOrigins.includes('*') || allowedOrigins.includes(origin);
 
-      if (origin && isAllowed) {
-        out.headers.set('Access-Control-Allow-Origin', origin);
-        appendVary(out.headers, 'Origin');
-        if (RESPONSE_CFG.cors.allow_credentials) out.headers.set('Access-Control-Allow-Credentials', 'true');
-        if (RESPONSE_CFG.cors.expose_headers?.length > 0) out.headers.set('Access-Control-Expose-Headers', RESPONSE_CFG.cors.expose_headers.join(', '));
+        if (origin && isAllowed) {
+          out.headers.set('Access-Control-Allow-Origin', origin);
+          appendVary(out.headers, 'Origin');
+          if (RESPONSE_CFG.cors.allow_credentials) out.headers.set('Access-Control-Allow-Credentials', 'true');
+          if (RESPONSE_CFG.cors.expose_headers?.length > 0) out.headers.set('Access-Control-Expose-Headers', RESPONSE_CFG.cors.expose_headers.join(', '));
+        }
       }
-    }
 
-    return await applyResponseDlp(out, ctx);
+      return /* {{FEATURE_DLP}} */ true ? await applyResponseDlp(out, ctx) : out;
+    } finally {
+      // Auth/config rejection and exceptions must release the inspected upload.
+      // A successful fetch above transfers ownership and clears this state.
+      cancelForwardBody(bodyState);
+    }
   },
 };
