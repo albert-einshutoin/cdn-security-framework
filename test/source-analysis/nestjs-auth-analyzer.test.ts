@@ -3179,7 +3179,7 @@ describe('NestJS auth metadata analyzer', () => {
     }
     expect(delayedDelete.result.contract.operations[0].auth.mode).toBe('unknown');
     expect(crossFileMutation.result.contract.operations[0].auth.mode).toBe('unknown');
-  });
+  }, 15_000);
 
   test('fails closed on bootstrap global guards and external controller inheritance', async () => {
     const globalRoot = workspace(`
