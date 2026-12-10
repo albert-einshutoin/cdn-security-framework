@@ -74,9 +74,8 @@ function cases(): HttpArtifactCase[] {
         { id: 'matrix-admin', artifact: true, target: '/admin;x=1', status: 401, reason: 'Unauthorized' },
         { id: 'slashes-admin', artifact: true, target: '//admin', status: 401, reason: 'Unauthorized' },
         { id: 'encoded-slash', target: '/admin%2fchild', status: 400, reason: 'Bad Request' },
-        // workerd's Request URL removes dot segments before the Worker sees them.
-        // The canonical protected destination must still reject unauthenticated access.
-        { id: 'dot-admin', artifact: true, workerUri: '/admin', target: '/public/../admin', status: 401, reason: 'Unauthorized' },
+        // Since workerd 1.20261202.1 the raw `..` segment reaches the Worker, which blocks it with 400 before auth.
+        { id: 'dot-admin', artifact: true, workerUri: '/admin', target: '/public/../admin', status: 400, reason: 'Bad Request' },
         { id: 'method', target: '/public', method: 'DELETE', status: 405, reason: 'Method Not Allowed' },
         { id: 'uri-length', target: '/' + 'a'.repeat(210), status: 414, reason: 'URI Too Long' },
         { id: 'missing-header', target: '/public', headers: { 'x-required': undefined }, status: 400, reason: 'Missing x-required' },
