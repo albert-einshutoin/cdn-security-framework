@@ -21,9 +21,10 @@ assertSupportedNode(require.main === module);
  *   warn checks also produce exitCode 1.
  *
  *   Output checks probe `<outDir>/edge` and `<outDir>/infra`, matching
- *   `build --out-dir` (default `dist`). Without an explicit outDir, an
- *   unwritable default `dist/infra` is a warn: pipelines that build to another
- *   directory never write there. An explicit outDir fails closed.
+ *   `build --out-dir` (default `dist`). Without an explicit outDir, a default
+ *   `dist/infra` that cannot be created or written is a warn: pipelines that
+ *   build to another directory never write there. An explicit outDir fails
+ *   closed, and probe-file errors (collision, write, cleanup) always fail.
  */
 
 const fs = require('fs');
@@ -232,14 +233,32 @@ function checkDistWritable(cwd: string, outDir?: string): CheckRow {
   return checkOutputWritable(resolveOutputTarget(cwd, outDir), 'edge', CHECK_DIST_WRITABLE);
 }
 
-function checkOutputWritable(target: OutputTarget, leaf: 'edge' | 'infra', name: string): CheckRow {
-  const dir = path.join(target.dir, leaf);
-  const shown = `${target.label}/${leaf}/`;
+type ProbeOutcome = { ok: true } | { ok: false; probeError: boolean; error: unknown };
+
+function errorCode(e: unknown): string | undefined {
+  return e && typeof e === 'object' && 'code' in e ? String((e as { code: unknown }).code) : undefined;
+}
+
+/**
+ * Create the directory, then exclusively create, write and remove a unique probe.
+ * `probeError` is true when the directory was usable but the probe itself went
+ * wrong (name collision, write, close or cleanup); those always fail closed.
+ */
+function probeDirectory(dir: string): ProbeOutcome {
   try {
     fs.mkdirSync(dir, { recursive: true });
-    const probe = path.join(dir, `.doctor-write-probe-${crypto.randomUUID()}`);
+  } catch (e: unknown) {
+    return { ok: false, probeError: false, error: e };
+  }
+  const probe = path.join(dir, `.doctor-write-probe-${crypto.randomUUID()}`);
+  let fd: number;
+  try {
     // Exclusive creation prevents overwriting an existing file or following a probe symlink.
-    const fd = fs.openSync(probe, 'wx');
+    fd = fs.openSync(probe, 'wx');
+  } catch (e: unknown) {
+    return { ok: false, probeError: errorCode(e) === 'EEXIST', error: e };
+  }
+  try {
     try {
       fs.writeFileSync(fd, 'ok', 'utf8');
     } finally {
@@ -249,19 +268,36 @@ function checkOutputWritable(target: OutputTarget, leaf: 'edge' | 'infra', name:
         fs.unlinkSync(probe);
       }
     }
-    return pass(name, `${shown} is writable (${dir}).`);
   } catch (e: unknown) {
-    if (leaf === 'infra' && !target.explicit) {
-      return warn(
-        name,
-        `Cannot write to ${shown}: ${errorMessage(e)}. A build to the default output directory will fail; if you build with \`--out-dir <dir>\`, pass the same \`--out-dir\` to doctor to check that directory instead.`
-      );
-    }
+    return { ok: false, probeError: true, error: e };
+  }
+  return { ok: true };
+}
+
+function checkOutputWritable(target: OutputTarget, leaf: 'edge' | 'infra', name: string): CheckRow {
+  const dir = path.join(target.dir, leaf);
+  const shown = `${target.label}/${leaf}/`;
+  const outcome = probeDirectory(dir);
+  if (outcome.ok) {
+    return pass(name, `${shown} is writable (${dir}).`);
+  }
+  const reason = errorMessage(outcome.error);
+  if (outcome.probeError) {
     return fail(
       name,
-      `Cannot write to ${shown}: ${errorMessage(e)}. Check filesystem permissions — build will fail.`
+      `Write probe in ${shown} failed: ${reason}. doctor cannot confirm the directory is safely writable.`
     );
   }
+  if (leaf === 'infra' && !target.explicit) {
+    return warn(
+      name,
+      `Cannot write to ${shown}: ${reason}. A build to the default output directory will fail; if you build with \`--out-dir <dir>\`, pass the same \`--out-dir\` to doctor to check that directory instead.`
+    );
+  }
+  return fail(
+    name,
+    `Cannot write to ${shown}: ${reason}. Check filesystem permissions — build will fail.`
+  );
 }
 
 function checkDependencies(cwd: string, spawnSyncImpl: SpawnSyncImpl | null): CheckRow {

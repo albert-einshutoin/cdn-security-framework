@@ -165,7 +165,7 @@ interface MigratePolicyResult {
 
 ### `runDoctor(opts)`
 
-Run environment diagnostics. Returns `{ exitCode: number, report: {...} }`. Pass `strict: true` to make warning checks fail with exit code `1`, matching `cdn-security doctor --strict`. Pass `outDir` to check `<outDir>/edge` and `<outDir>/infra` (relative to `cwd`), matching `cdn-security doctor --out-dir`; without it the checks use `dist` and an unwritable `dist/infra` is a warning.
+Run environment diagnostics. Returns `{ exitCode: number, report: {...} }`. Pass `strict: true` to make warning checks fail with exit code `1`, matching `cdn-security doctor --strict`. Pass `outDir` to check `<outDir>/edge` and `<outDir>/infra` (relative to `cwd`), matching `cdn-security doctor --out-dir`; without it the checks use `dist`, and a `dist/infra` directory that cannot be created or written is a warning (probe-file collisions and write/cleanup failures still fail).
 
 ## Error semantics
 

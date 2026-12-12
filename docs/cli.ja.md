@@ -367,14 +367,14 @@ npx cdn-security doctor --out-dir build/cdn           # `build --out-dir build/c
 | `policy_schema_version` | `version` がない、または CLI が対応するスキーマ（現状 v2）と不一致 |
 | `env_vars_referenced_by_policy` | `routes[].auth_gate.{token_env,credentials_env,secret_env}` や `origin.auth.secret_env` が参照する環境変数のいずれかが未設定 / 空。CloudFront Functions はランタイムで env を読めないため、ビルド時に焼き込みます。空のまま通すと silent auth bypass の原因になります。 |
 | `dist_edge_writable` | `<out-dir>/edge/`（デフォルト `dist/edge/`）に書き込めない |
-| `dist_infra_writable` | `--out-dir` 指定時に `<out-dir>/infra/` に書き込めない。`--out-dir` を指定しない場合、デフォルトの `dist/infra/` に書き込めなくても fail ではなく `warn` です。別の出力先にビルドするパイプラインは `dist/infra/` に書き込まないためで、警告は `dist` へのビルドが失敗することを示し、`--out-dir` を案内します。 |
+| `dist_infra_writable` | `--out-dir` 指定時に `<out-dir>/infra/` に書き込めない。`--out-dir` を指定しない場合、デフォルトの `dist/infra/` ディレクトリを作成できない、または書き込めないときは fail ではなく `warn` です。別の出力先にビルドするパイプラインは `dist/infra/` に書き込まないためで、警告は `dist` へのビルドが失敗することを示し、`--out-dir` を案内します。 |
 | `npm_dependencies` | `npm ls --depth=0 --json` が `problems[]` を返す。npm 自体がない環境では fail ではなく warn になります。 |
 
 失敗チェックが 1 件もなければ exit `0`、あれば `1`。`--strict` では warn チェックも失敗扱いにします。デフォルトで `doctor-report.json` を書き出すので CI artifact にアップロードできます。
 
-出力先の2つのチェックは、存在しないディレクトリを作り、それぞれ一意のプローブファイルを排他的に作成・書き込み・削除します。既存ファイルやプローブ名のsymlinkを保護します。プローブの作成・書き込み・後片付けに失敗すると該当チェックは失敗し（上記のデフォルト `dist/infra/` の場合は warn）、出力ディレクトリは後続のビルド用に残ります。
+出力先の2つのチェックは、存在しないディレクトリを作り、それぞれ一意のプローブファイルを排他的に作成・書き込み・削除します。既存ファイルやプローブ名のsymlinkを保護します。ディレクトリは使えるがプローブ自体が失敗した場合（一意のプローブ名が既にファイルや symlink として存在する、書き込みや削除に失敗する）は、デフォルトの `dist/infra/` を含むすべてのモードで該当チェックが失敗します。上記の warn になるのは、ディレクトリを作成できない、または書き込めない場合だけです。出力ディレクトリは後続のビルド用に残ります。
 
-CI で `--out-dir` を使ってビルドする場合は、同じ値を `doctor` にも渡すと、実際にビルドが書き込むディレクトリを検査できます。明示した出力先に書き込めない場合は `Cannot write to <dir>/infra/: ... build will fail.` で失敗します。デフォルトの `dist/infra/` の警告でパイプラインを止めたい場合は `--strict` を使ってください。
+CI で `--out-dir` を使ってビルドする場合は、同じ値を `doctor` にも渡すと、実際にビルドが書き込むディレクトリを検査できます。明示した出力先に書き込めない場合は `Cannot write to <dir>/infra/: ... build will fail.` で失敗します。デフォルトの `dist/infra/` の警告でパイプラインを止めたい場合は `--strict` を使ってください。`doctor --strict` を使い、`--out-dir <dir>` でビルドする場合は、同じ `--out-dir <dir>` を doctor にも渡してください。渡さないと、ビルドが書き込まないデフォルトの `dist/infra/` が使えないだけで strict の doctor が失敗します。
 
 ### CI 利用例
 

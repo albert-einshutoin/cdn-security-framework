@@ -375,14 +375,14 @@ Checks run, in order:
 | `policy_schema_version` | `version` field missing, or does not match the CLI's supported schema (currently v2). |
 | `env_vars_referenced_by_policy` | Any env var referenced by `routes[].auth_gate.{token_env,credentials_env,secret_env}` or `origin.auth.secret_env` is unset or empty. CloudFront Functions cannot read env at runtime, so these are baked into the build artifact — missing values produce a silent auth bypass. |
 | `dist_edge_writable` | Cannot create or write files under `<out-dir>/edge/` (default `dist/edge/`). |
-| `dist_infra_writable` | Cannot create or write files under `<out-dir>/infra/` when `--out-dir` is given. Without `--out-dir`, an unwritable default `dist/infra/` is a `warn`, not a fail: the warning says a build to `dist` will fail and names `--out-dir`, because pipelines that build to another directory never write there. |
+| `dist_infra_writable` | Cannot create or write files under `<out-dir>/infra/` when `--out-dir` is given. Without `--out-dir`, a default `dist/infra/` directory that cannot be created or written is a `warn`, not a fail: the warning says a build to `dist` will fail and names `--out-dir`, because pipelines that build to another directory never write there. |
 | `npm_dependencies` | `npm ls --depth=0 --json` reports `problems[]` (missing / invalid peer / unmet dep). `warn` (not fail) when npm is absent. |
 
 Exit code is `0` when no check has status `fail`, else `1`. With `--strict`, warning checks also fail the command. Report is written to `doctor-report.json` by default — useful for CI capture.
 
-The two output checks create missing directories, then exclusively create, write and remove a unique probe file in each directory. Existing files and probe symlinks are preserved. A probe creation, write or cleanup failure fails the corresponding check, except the default `dist/infra/` case above, which warns; the output directories remain available for subsequent builds.
+The two output checks create missing directories, then exclusively create, write and remove a unique probe file in each directory. Existing files and probe symlinks are preserved. If the directory is usable but the probe itself fails — its unique name already exists (file or symlink), or writing or removing it fails — the corresponding check fails in every mode, including the default `dist/infra/`. Only a directory that cannot be created or written is downgraded to the warning above. The output directories remain available for subsequent builds.
 
-If CI builds with `--out-dir`, pass the same value to `doctor` so it checks the directory the build will actually write. An unwritable explicit target fails with `Cannot write to <dir>/infra/: ... build will fail.`. To make the default `dist/infra/` warning block a pipeline, use `--strict`.
+If CI builds with `--out-dir`, pass the same value to `doctor` so it checks the directory the build will actually write. An unwritable explicit target fails with `Cannot write to <dir>/infra/: ... build will fail.`. To make the default `dist/infra/` warning block a pipeline, use `--strict`. If you run `doctor --strict` and build with `--out-dir <dir>`, pass the same `--out-dir <dir>` to doctor; otherwise an unusable default `dist/infra/` fails strict doctor even though the build never writes there.
 
 ### Example CI usage
 
