@@ -8,7 +8,7 @@ and a deterministic metadata sidecar. It never reads, merges, or overwrites
 
 | OpenAPI / recommendation | Policy candidate | Rule |
 | --- | --- | --- |
-| Union of operation methods | `request.allow_methods` | Applied globally. Route-specific method restrictions are reported as omitted because the current route matcher cannot express exact OpenAPI paths. |
+| Union of operation methods | `request.allow_methods` | Applied globally only when the OpenAPI routes capability is `complete` and no application inputs are supplied; otherwise reported as omitted. Route-specific method restrictions are reported as omitted because the current route matcher cannot express exact OpenAPI paths. |
 | Headers required by every operation | `request.block.header_missing` | The intersection is added to the selected profile baseline. Route-specific required headers are reported as omitted. |
 | Finite query and URI limit recommendations | Metadata `omittedRecommendations` | OpenAPI does not forbid undeclared query parameters, so the selected profile limits are retained instead of treating the declared parameters as a closed upper bound. |
 | Route-specific methods or headers | Metadata `omittedRecommendations` | A policy path prefix also matches descendants, so it is broader than an exact OpenAPI path. |
@@ -109,7 +109,7 @@ Curated boundaries, checked 2026-10-26 (stable versions only):
 
 Version matching does not prove the vulnerable feature is enabled. An explicit
 static export has no relevant Next.js server runtime; an unknown deployment
-stops generation and the live check. A version outside a listed range is only
+stops generation and the live check (the check reports `not-declared` first when no direct production `next` is declared). A version outside a listed range is only
 `not-affected-version` for that entry. Catalog changes require vendor-source and
 boundary-test review; an updated, withdrawn, or contradictory advisory requires
 reassessment. A contradictory live version range fails the check.
@@ -166,8 +166,8 @@ has not yet ingested a vendor advisory.
 The GitHub API endpoint is fixed. The check is bounded to 100 entries, 4 MiB,
 and 10 seconds; a next page, unavailable or invalid response, or unknown version
 or deployment never produces a clean result. Exit `0` means no actionable result
-within this scope, `2` means action is needed, and `1` means the check is unknown
-or input is invalid. Coverage is limited to direct production `next`, the listed
+within this scope, `2` means action is needed, and `1` means the check is unknown,
+input is invalid, or no direct production `next` is declared (`not-declared`). Coverage is limited to direct production `next`, the listed
 vendor catalog, and public GitHub-reviewed advisories. The check time and input digests do not attest the
 running deployment or CDN attachment. Upgrading Next.js according to the vendor
 advisory is the permanent remedy.
@@ -185,10 +185,23 @@ opt-in: neither runs unless you supply application inputs or call the command.
 
 The only supported input is a single npm application: one `package.json` and its
 npm lockfile v2/v3. That application must have a direct production `next`
-dependency resolved to a stable exact version from the public npm registry. Any
-other input ends as unknown or invalid input, never as a clean result.
+dependency resolved to a stable exact version from the public npm registry.
+Other inputs end as follows:
 
-Status of each catalog ID for an affected version on a `self-hosted` origin:
+- No direct production `next` declaration: the CVE-2025-29927 finding is
+  `not-declared`. Generation still writes a candidate, without the header block.
+  `advisory check` reports `status: not-declared` and exits `1`.
+- A manifest and lock whose root identity or declarations differ:
+  `APPLICATION_INPUT_INVALID`. Generation and the check stop.
+- Any other unsupported input, such as another lockfile version, a
+  development-only `next`, an alias, a local link, a private registry or a
+  prerelease: `unknown`. Generation stops with `APPLICATION_ANALYSIS_UNKNOWN`,
+  and the check exits `1`.
+
+On a `self-hosted` origin, generation also writes a candidate when the version
+is outside the CVE-2025-29927 ranges. That candidate has no header block.
+
+Status of each catalog ID for a version inside that ID's range on a `self-hosted` origin:
 
 | ID | Advisory | Status | Edge control in 2.0.0 |
 | --- | --- | --- | --- |
@@ -198,14 +211,21 @@ Status of each catalog ID for an affected version on a `self-hosted` origin:
 | GHSA-2xp9-vwfh-vxw4 | AVIF optimization | `unknown` | None |
 | GHSA-68g3-v927-f742 | Server-fetch cache confusion | `upgrade-required` | None |
 | GHSA-6gpp-xcg3-4w24 | Turbopack middleware bypass | `upgrade-required` | None |
-| — | Browser DOM issues, supply chain, business authorization | Out of scope (no status reported) | None |
+| — | Browser DOM issues, supply chain, business authorization | Out of scope: no catalog status. `advisory check` can still list a live GitHub advisory outside the catalog as `unassessed`. | None |
 | — | Origin direct access | Out of scope (recorded as omission `origin-direct-access`) | None |
 
-The table assumes a `self-hosted` origin. With `static-export`, every ID is
-`not-applicable`. With an `unknown` deployment, both generation and the check
-stop with `APPLICATION_ANALYSIS_UNKNOWN`. A version outside an ID's range is
-`not-affected-version` for that ID only. `advisory check` exits `2`
-(`action-required`) while any catalog entry is `unknown` or `upgrade-required`.
+The range is checked first. For every deployment, a version outside an ID's
+range is `not-affected-version` for that ID only. Inside the range,
+`static-export` gives `not-applicable`. With an `unknown` deployment, generation
+stops with `APPLICATION_ANALYSIS_UNKNOWN`. `advisory check` stops with the same
+error and exits `1`, unless no direct production `next` is declared; then it
+reports `not-declared` first, also with exit `1`.
+
+When `advisory check` completes, its status is `action-required` (exit `2`) if
+any catalog entry is `unknown` or `upgrade-required`, or if any live-feed
+finding is not `not-applicable`. Feed errors exit `1` instead. These include an
+unavailable, oversized, invalid or paginated response, and a feed that lacks
+GHSA-f82v-jwr5-mffw when the guard applies.
 
 Denominator rule. Do not state a prevention percentage for this feature.
 
@@ -233,7 +253,7 @@ Code references:
 - Candidate emission: `src/openapi/policy-candidate.ts:231-236`.
 - Edge enforcement: `templates/aws/viewer-request.js:618-623` and `templates/cloudflare/index.ts:1385-1390`.
 - `advisory check` command and exit codes: `src/bin/commands/openapi-inspect.ts:612-637`.
-- `advisory check` feed bounds and classification: `src/openapi/application-advisories.ts:118-172`.
+- `advisory check` feed bounds and classification: `src/openapi/application-advisories.ts:53-82` and `src/openapi/application-advisories.ts:114-172`.
 
 ## Determinism and metadata
 

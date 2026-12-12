@@ -8,7 +8,7 @@ merge・上書きは行わず、生成物をdeployすることもありません
 
 | OpenAPI / Recommendation | Policy Candidate | 規則 |
 | --- | --- | --- |
-| operation methodの和集合 | `request.allow_methods` | globalに採用します。現行route matcherはOpenAPI pathを完全一致で表現できないため、route別method制約は省略として報告します。 |
+| operation methodの和集合 | `request.allow_methods` | OpenAPIのroutes capabilityが`complete`で、application inputを渡さない場合だけglobalに採用します。それ以外は省略として報告します。現行route matcherはOpenAPI pathを完全一致で表現できないため、route別method制約は省略として報告します。 |
 | 全operationで必須のheader | `request.block.header_missing` | 共通部分を選択profileのbaselineへ追加します。route固有の必須headerは省略として報告します。 |
 | 有限なquery・URI limit Recommendation | metaの`omittedRecommendations` | OpenAPIは未宣言query parameterを禁止しないため、宣言済みparameterを閉じた上限とみなさず、選択profileのlimitを保持します。 |
 | route固有のmethodまたはheader | metaの`omittedRecommendations` | Policyのpath prefixは子pathにも一致するため、OpenAPIの完全一致pathより広くなります。 |
@@ -100,7 +100,7 @@ curated境界（2026-10-26確認、安定版のみ）:
 | [Turbopack middleware bypass](https://github.com/vercel/next.js/security/advisories/GHSA-6gpp-xcg3-4w24) | `>=16.0.0 <16.2.11` | `upgrade-required` |
 
 版の一致は脆弱なfeatureの有効化を証明しません。明示したstatic exportには対象のNext.js
-server runtimeがなく、未知のdeploymentは生成とlive照会を停止します。範囲外の版は
+server runtimeがなく、未知のdeploymentは生成とlive照会を停止します（直接の本番用`next`が未宣言なら、照会は先に`not-declared`を返します）。範囲外の版は
 その項目のみ`not-affected-version`です。catalog更新はvendor原典と境界テストのreviewを
 要し、更新・撤回・矛盾したadvisoryは再評価します。live feedの版境界矛盾はErrorです。
 
@@ -149,8 +149,8 @@ GitHubの公開・審査済みnpm advisoryで照会します。結果はJSONで�
 実際の防御を証明しません。
 
 照会先は固定のGitHub APIです。最大100件・4 MiB・10秒で、続きのページ、取得失敗、
-不正応答、版または実行方式の不明を成功扱いしません。終了コードは対象なし`0`、
-対応が必要`2`、判断不能または不正入力`1`です。対象範囲は直接の本番用`next`、
+不正応答、版または実行方式の不明を成功扱いしません。終了コードは範囲内で対応が必要な結果なし`0`、
+対応が必要`2`、判断不能・不正入力・直接の本番用`next`未宣言（`not-declared`）`1`です。対象範囲は直接の本番用`next`、
 列挙したvendor catalog、GitHub審査済みの公開advisoryに限られます。結果の時刻・入力digestは実際の稼働版や
 CDN適用状態の証拠ではありません。恒久対応はadvisoryに沿ったNext.jsの更新です。
 
@@ -167,10 +167,21 @@ opt-inで、application inputを渡すかcommandを実行しない限り動き�
 
 対応する入力は単一のnpm applicationだけです。`package.json`1つとそのnpm
 lockfile v2/v3で、直接の本番用`next`依存が公開npm registryの安定版exact versionに
-解決されている必要があります。それ以外の入力は不明または不正入力となり、
-問題なしの結果にはなりません。
+解決されている必要があります。それ以外の入力は次のとおりです。
 
-`self-hosted` originで影響を受ける版に対する、catalog IDごとの状態:
+- 直接の本番用`next`の宣言がない場合: CVE-2025-29927のfindingは
+  `not-declared`です。生成はheader blockなしの候補を書き出します。
+  `advisory check`は`status: not-declared`を報告し、`1`で終了します。
+- manifestとlockのroot identityまたは宣言が一致しない場合:
+  `APPLICATION_INPUT_INVALID`です。生成も確認も止まります。
+- それ以外の未対応の入力（別のlockfile version、開発専用の`next`、alias、
+  local link、private registry、prereleaseなど）: `unknown`です。生成は
+  `APPLICATION_ANALYSIS_UNKNOWN`で止まり、確認は`1`で終了します。
+
+`self-hosted` originでも、版がCVE-2025-29927の範囲外なら生成は候補を書き出します。
+その候補にheader blockはありません。
+
+`self-hosted` originで、各IDの範囲内の版に対するcatalog IDごとの状態:
 
 | ID | Advisory | 状態 | 2.0.0のedge control |
 | --- | --- | --- | --- |
@@ -180,14 +191,20 @@ lockfile v2/v3で、直接の本番用`next`依存が公開npm registryの安定
 | GHSA-2xp9-vwfh-vxw4 | AVIF最適化 | `unknown` | なし |
 | GHSA-68g3-v927-f742 | Server-fetch cache混同 | `upgrade-required` | なし |
 | GHSA-6gpp-xcg3-4w24 | Turbopack middleware回避 | `upgrade-required` | なし |
-| — | Browser DOMの問題、supply chain、業務上の認可 | 対象外（状態を報告しない） | なし |
+| — | Browser DOMの問題、supply chain、業務上の認可 | 対象外: catalogの状態はありません。`advisory check`はcatalog外のlive GitHub advisoryを`unassessed`として列挙することがあります。 | なし |
 | — | Originへの直接アクセス | 対象外（omission `origin-direct-access`として記録） | なし |
 
-この表は`self-hosted` originが前提です。`static-export`ではすべてのIDが
-`not-applicable`です。`unknown` deploymentでは生成も確認も
-`APPLICATION_ANALYSIS_UNKNOWN`で止まります。IDの範囲外の版は、そのIDに限り
-`not-affected-version`です。catalog entryに`unknown`か`upgrade-required`が残る間、
-`advisory check`は`2`（`action-required`）で終了します。
+範囲を最初に判定します。どのdeploymentでも、IDの範囲外の版はそのIDに限り
+`not-affected-version`です。範囲内では、`static-export`は`not-applicable`です。
+`unknown` deploymentでは、生成は`APPLICATION_ANALYSIS_UNKNOWN`で止まります。
+`advisory check`も同じエラーで止まり`1`で終了しますが、直接の本番用`next`が
+未宣言なら先に`not-declared`を報告し、これも`1`で終了します。
+
+`advisory check`が完了したとき、catalog entryに`unknown`か`upgrade-required`がある
+場合、またはlive feedのfindingに`not-applicable`以外がある場合、状態は
+`action-required`（終了`2`）です。feedのエラーは代わりに`1`で終了します。これには
+取得失敗、上限超過、不正、続きのページがある応答と、guardが適用される版で
+GHSA-f82v-jwr5-mffwを含まないfeedが含まれます。
 
 分母ルール。この機能の防御率（%）は記載しません。
 
@@ -214,7 +231,7 @@ lockfile v2/v3で、直接の本番用`next`依存が公開npm registryの安定
 - 候補の出力: `src/openapi/policy-candidate.ts:231-236`
 - Edgeでの適用: `templates/aws/viewer-request.js:618-623`、`templates/cloudflare/index.ts:1385-1390`
 - `advisory check`のcommandと終了コード: `src/bin/commands/openapi-inspect.ts:612-637`
-- `advisory check`のfeed上限と分類: `src/openapi/application-advisories.ts:118-172`
+- `advisory check`のfeed上限と分類: `src/openapi/application-advisories.ts:53-82`、`src/openapi/application-advisories.ts:114-172`
 
 ## 決定性とmetadata
 
