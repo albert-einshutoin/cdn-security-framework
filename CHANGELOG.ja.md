@@ -42,6 +42,7 @@
 - Cloudflare Free static-site profile: `firewall.waf.cloudflare_static_site` と `policy/archetypes/cloudflare-free-static-site.yml`。`--cloudflare-free` が必要で、AWS・Worker targetと `readiness` は拒否します。[#1147](https://github.com/albert-einshutoin/cdn-security-framework/pull/1147)
 - 合成Cloudflare event JSONL向けの `analyze --format cloudflare-events`（上限1 MiB、1行8 KiB、1,000 event。部分的またはUNKNOWNの入力はexit 1）と、同梱の合成sample。[#1151](https://github.com/albert-einshutoin/cdn-security-framework/pull/1151)
 - `node scripts/auth-cache-regression.js <repo-root> <base> <head> <bundle>`: 内部opt-inのauth/cache model回帰gate（exit 0 PASS、1 VIOLATEDまたはUNKNOWN、2 Error。Gitの `--no-lazy-fetch` が必要）。product CIには組み込んでいません。[#1122](https://github.com/albert-einshutoin/cdn-security-framework/pull/1122) [#1157](https://github.com/albert-einshutoin/cdn-security-framework/pull/1157) [#1158](https://github.com/albert-einshutoin/cdn-security-framework/pull/1158)
+- 内部auth/cacheモデルの対応サブセット表（`docs/auth-cache-supported-subset.ja.md`、EN/JA）：Supported・Partial・UNKNOWN・Error・モデル外の構成要素を一覧し、出荷済みモデルとの一致をdrift testで検査します。公開APIと実行時の動作は変わりません。[#1185](https://github.com/albert-einshutoin/cdn-security-framework/pull/1185)
 - 保存済みCloudflare deployment・eventの内部比較（deployment fixture receipt、phase別WAF設定比較: MATCHED / DIFFERENT / UNKNOWN）。公開CLIやschemaはありません。[#1139](https://github.com/albert-einshutoin/cdn-security-framework/pull/1139) [#1149](https://github.com/albert-einshutoin/cdn-security-framework/pull/1149)
 
 ### Changed
