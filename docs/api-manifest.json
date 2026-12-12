@@ -409,6 +409,8 @@
       "docs/archetypes.md",
       "docs/architecture.ja.md",
       "docs/architecture.md",
+      "docs/auth-cache-supported-subset.ja.md",
+      "docs/auth-cache-supported-subset.md",
       "docs/auth.ja.md",
       "docs/auth.md",
       "docs/benchmarks/cloudflare-edge-pilot.ja.md",
