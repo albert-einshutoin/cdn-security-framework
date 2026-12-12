@@ -69,6 +69,7 @@
 - `analyze` の出力で機密値をredactします。[#1025](https://github.com/albert-einshutoin/cdn-security-framework/pull/1025)
 - 通常modeの生成Terraform JSONで `${` と `%{` をescapeし、policy文字列がtemplate補間にならないようにしました。明示Free modeでは代わりに拒否します（Upgrade notes参照）。[#1143](https://github.com/albert-einshutoin/cdn-security-framework/pull/1143) [#1141](https://github.com/albert-einshutoin/cdn-security-framework/pull/1141)
 - 依存関係のsecurity修正（`fast-uri`、`source-map-js`、criticalな `npm audit` 指摘）。[#1014](https://github.com/albert-einshutoin/cdn-security-framework/pull/1014) [#1093](https://github.com/albert-einshutoin/cdn-security-framework/pull/1093) [#1166](https://github.com/albert-einshutoin/cdn-security-framework/pull/1166)
+- release検証器は、ownerの`CSF_H01_ASSESSED_V1`記録に`evaluatorClass`（`novice`または`maintainer`）を必須とします。欠落やAI・再現などその他の値はfail closedです。bindingは`H01_EVALUATOR_CLASS=<class>`を出力し、maintainer walkthroughはそのまま見えます。区分はownerの申告であり、本人確認はされません。[#1182](https://github.com/albert-einshutoin/cdn-security-framework/pull/1182)
 
 ### Fixed
 
