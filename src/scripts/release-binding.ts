@@ -20,6 +20,11 @@ type ApprovalComment = { id: number; body: string; user: { login: string }; auth
 type PackageIdentity = { name?: string; version?: string; publishConfig?: unknown; [key: string]: unknown };
 type LockIdentity = { version?: string; packages?: Record<string, { version?: string; [key: string]: unknown }>; [key: string]: unknown };
 const registry = 'https://registry.npmjs.org/';
+// Who ran the H01 walkthrough. Only these classes satisfy the gate; anything else (missing,
+// AI or rehearsal runs, other spellings) fails closed. The value is the owner's own claim:
+// the verifier cannot prove who a person is, so `novice` gains no provenance beyond the owner record.
+export const H01_EVALUATOR_CLASSES = ['novice', 'maintainer'] as const;
+export type H01EvaluatorClass = typeof H01_EVALUATOR_CLASSES[number];
 const releasePaths = ['package.json', 'package-lock.json', 'CHANGELOG.md', 'CHANGELOG.ja.md'];
 
 const requiredJobs = [
@@ -64,7 +69,43 @@ export function verifyPublishTarget(checkout: PackageIdentity, packed: PackageId
   }
 }
 
-export function verifyH01Evidence(approval: Approval, comment: ApprovalComment, repository: string): void {
+export function describeH01EvaluatorClass(evaluatorClass: H01EvaluatorClass): string {
+  return evaluatorClass === 'novice'
+    ? 'H01_EVALUATOR_CLASS=novice: owner-recorded novice EN/JA evaluation.'
+    : 'H01_EVALUATOR_CLASS=maintainer: owner-recorded maintainer walkthrough; not novice evidence. Novice comprehension and the novice ten-minute target remain unconfirmed.';
+}
+
+// Reports whether any single object, at any depth, repeats a key in text that JSON.parse has
+// already accepted. The same key in two different objects is valid JSON and is not a duplicate.
+function hasDuplicateObjectKey(text: string): boolean {
+  const open: Array<Set<string> | null> = []; // one entry per open container; null for an array
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if (char === '"') {
+      let end = index + 1;
+      while (text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      const token = text.slice(index, end + 1);
+      index = end + 1;
+      let next = index;
+      while (/[ \t\n\r]/.test(text[next] ?? '')) next += 1;
+      const keys = open[open.length - 1];
+      if (keys && text[next] === ':') {
+        const key = JSON.parse(token) as string;
+        if (keys.has(key)) return true;
+        keys.add(key);
+      }
+      continue;
+    }
+    if (char === '{') open.push(new Set());
+    else if (char === '[') open.push(null);
+    else if (char === '}' || char === ']') open.pop();
+    index += 1;
+  }
+  return false;
+}
+
+export function verifyH01Evidence(approval: Approval, comment: ApprovalComment, repository: string): H01EvaluatorClass {
   const prefix = `https://github.com/${repository}/issues/890#issuecomment-`;
   const id = approval.h01Evidence.startsWith(prefix) ? approval.h01Evidence.slice(prefix.length) : '';
   assert.ok(/^\d+$/.test(id) && Number(id) === comment?.id, 'H01 result comment identity mismatch');
@@ -72,9 +113,13 @@ export function verifyH01Evidence(approval: Approval, comment: ApprovalComment, 
   assert.equal(comment.user?.login, repository.split('/')[0], 'H01 assessment is not owner-confirmed');
   assert.equal(comment.author_association, 'OWNER', 'H01 assessment author is not repository owner');
   assert.ok(comment.body.startsWith('CSF_H01_ASSESSED_V1\n'), 'H01 preparation is not an assessed result');
+  const recordText = comment.body.slice('CSF_H01_ASSESSED_V1\n'.length);
   let result: Record<string, unknown>;
-  try { result = JSON.parse(comment.body.slice('CSF_H01_ASSESSED_V1\n'.length)); }
+  try { result = JSON.parse(recordText); }
   catch { throw new assert.AssertionError({ message: 'invalid H01 assessment record' }); }
+  assert.ok(result !== null && typeof result === 'object' && !Array.isArray(result), 'invalid H01 assessment record');
+  // JSON.parse keeps the last duplicate key, so a record could carry two evaluator classes.
+  assert.ok(!hasDuplicateObjectKey(recordText), 'H01 assessment record has a duplicate key');
   assert.equal(result.rcSource, approval.rc.source, 'H01 assessed source mismatch');
   assert.equal(result.rcSha256, approval.rc.sha256, 'H01 assessed tarball mismatch');
   assert.equal(result.finalSource, approval.final.source, 'H01 final-candidate impact source mismatch');
@@ -84,6 +129,16 @@ export function verifyH01Evidence(approval: Approval, comment: ApprovalComment, 
   assert.equal(result.en, 'assessed', 'EN H01 result has not been assessed');
   assert.equal(result.ja, 'assessed', 'JA H01 result has not been assessed');
   assert.equal(result.finalDiffImpact, 'assessed', 'final-candidate impact has not been assessed');
+  const evaluatorClass = H01_EVALUATOR_CLASSES.find((value) => value === result.evaluatorClass);
+  assert.ok(evaluatorClass, 'H01 evaluator class is missing or not accepted');
+  return evaluatorClass;
+}
+
+function reportH01EvaluatorClass(evaluatorClass: H01EvaluatorClass): void {
+  const line = describeH01EvaluatorClass(evaluatorClass);
+  console.log(line);
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary) fs.appendFileSync(summary, `${line}\n`);
 }
 
 export function verifyBinding(input: {
@@ -189,7 +244,7 @@ async function run(): Promise<void> {
   const h01Id = approval.h01Evidence.match(/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/890#issuecomment-(\d+)$/)?.[1];
   assert.ok(h01Id, 'missing H01 assessed result link');
   const h01Comment = await github<ApprovalComment>(repository, `issues/comments/${h01Id}`, token);
-  verifyH01Evidence(approval, h01Comment, repository);
+  const h01EvaluatorClass = verifyH01Evidence(approval, h01Comment, repository);
   assert.equal(author, repository.split('/')[0], 'release approval is not from repository owner');
   assert.ok(approval.version === 1 && approval.decision === 'GO' && candidateValid(approval.rc) && candidateValid(approval.final)
     && approval.tag === tag && approval.h01Evidence.startsWith(`https://github.com/${repository}/issues/890#issuecomment-`),
@@ -199,8 +254,9 @@ async function run(): Promise<void> {
   if (process.argv[2] === 'plan') {
     const output = process.env.GITHUB_OUTPUT;
     assert.ok(output, 'missing release plan output');
-    fs.appendFileSync(output, `run=${approval.final.run}\nattempt=${approval.final.attempt}\nrc_run=${approval.rc.run}\nrc_attempt=${approval.rc.attempt}\n`);
+    fs.appendFileSync(output, `run=${approval.final.run}\nattempt=${approval.final.attempt}\nrc_run=${approval.rc.run}\nrc_attempt=${approval.rc.attempt}\nh01_evaluator_class=${h01EvaluatorClass}\n`);
     console.log('RELEASE_PLAN_OK: owner record and protected environment found.');
+    reportH01EvaluatorClass(h01EvaluatorClass);
     return;
   }
   assert.equal(process.argv[2], 'verify', 'invalid release binding command');
@@ -260,8 +316,9 @@ async function run(): Promise<void> {
     },
   });
   const output = process.env.GITHUB_OUTPUT;
-  if (output) fs.appendFileSync(output, `run=${approval.final.run}\nattempt=${approval.final.attempt}\nsha256=${approval.final.sha256}\ndist_tag=${approval.distTag}\n`);
+  if (output) fs.appendFileSync(output, `run=${approval.final.run}\nattempt=${approval.final.attempt}\nsha256=${approval.final.sha256}\ndist_tag=${approval.distTag}\nh01_evaluator_class=${h01EvaluatorClass}\n`);
   console.log('RELEASE_BINDING_OK: approved main candidate and exact tarball verified.');
+  reportH01EvaluatorClass(h01EvaluatorClass);
 }
 
 if (require.main === module) run().catch(() => {

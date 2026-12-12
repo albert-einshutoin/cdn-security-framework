@@ -1,6 +1,8 @@
 # EN novice walkthrough — unpublished schema 2 candidate
 
-Give this sheet to a person who did not implement the candidate. A maintainer supplies a trusted **final main push source/harness/tree/run/attempt, Actions ZIP digest, tgz SHA-256 and consumer-lock SHA-256** from the same candidate acceptance record. Leave the result fields blank until a real person performs the walkthrough. Do not substitute an AI or an implementer's rehearsal for a novice result.
+For a novice evaluation, give this sheet to a person who did not implement the candidate. The owner or another implementer may run it only as a maintainer walkthrough (see **Evaluator class** below). A maintainer supplies a trusted **final main push source/harness/tree/run/attempt, Actions ZIP digest, tgz SHA-256 and consumer-lock SHA-256** from the same candidate acceptance record. Leave the result fields blank until a real person performs the walkthrough. Do not substitute an AI or an implementer's rehearsal for a novice result.
+
+**Evaluator class.** The owner's `CSF_H01_ASSESSED_V1` record on [#890](https://github.com/albert-einshutoin/cdn-security-framework/issues/890) must state `"evaluatorClass"`, and the release verifier accepts only two values. Use `novice` only for a person who did not implement the candidate, as above. Use `maintainer` when the owner or another implementer performs the timed walkthrough on the exact candidate: this is a maintainer walkthrough, not novice evidence, and novice Finding comprehension and the novice ten-minute target stay unconfirmed (tracked in [#545](https://github.com/albert-einshutoin/cdn-security-framework/issues/545)). A missing value or any other value, including an AI walkthrough or an implementer's rehearsal, fails the gate, as does a record in which any one object, at any depth, repeats a key (for example two `evaluatorClass` entries in the same object); the same key in two different objects is allowed. An AI walkthrough may be attached only as supplementary evidence outside the record. The verifier cannot prove who performed a session: `novice` is the owner's statement and carries no stronger provenance than the owner record itself.
 
 This evaluates the local first-run path from an empty consumer through a useful Contract Diff finding and local GitHub Summary. It does not deploy, call GitHub APIs, use cloud credentials, or accept the release. Use synthetic examples only. Node.js must be **20.17.0, 22, or 24**; record the exact `node --version` and `npm --version`. Node 18.20.8 and 20.16.0 are expected to be rejected. Published1.4.0 uses schema1; this unpublished candidate displays `--version` **2.0.0-rc.0** and requires Policy schema2. Version alone is insufficient: verify the main artifact identity before evaluation.
 
@@ -78,6 +80,7 @@ To observe the real finding gate after the timed walkthrough, repeat the Text di
 | Field | Human entry |
 |---|---|
 | Evaluator ID (pseudonym), date, language (EN) | **Not performed** |
+| Evaluator class for the owner record: `novice` or `maintainer` | **Not performed** |
 | Developer/security background and prior use of this tool | **Not performed** |
 | Source / harness / tree / main run / attempt / ZIP / tgz / consumer-lock SHA-256; Node/npm; OS/filesystem | **Not performed** |
 | Facilitator online dependency preparation start/end/duration | **Not performed** |

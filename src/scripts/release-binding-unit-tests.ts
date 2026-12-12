@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { load } from 'js-yaml';
-import { loadApproval, selectApproval, verifyBinding, verifyReleaseDiff, verifyPublishTarget, verifyH01Evidence } from './release-binding';
+import { loadApproval, selectApproval, verifyBinding, verifyReleaseDiff, verifyPublishTarget, verifyH01Evidence, describeH01EvaluatorClass } from './release-binding';
 import { verifyTarball } from './single-pack';
 
 type Input = Parameters<typeof verifyBinding>[0];
@@ -128,7 +128,7 @@ for (const [label, checkout, packed, env, configured] of [
 }
 const h01 = {
   id: 123, issue_url: 'https://api.github.com/repos/albert-einshutoin/cdn-security-framework/issues/890', author_association: 'OWNER', user: { login: 'albert-einshutoin' },
-  body: `CSF_H01_ASSESSED_V1\n${JSON.stringify({ rcSource: 'e'.repeat(40), rcSha256: 'f'.repeat(64), finalSource: final.source, finalSha256: final.sha256, finalChangedPaths: releasePaths, en: 'assessed', ja: 'assessed', finalDiffImpact: 'assessed' })}`,
+  body: `CSF_H01_ASSESSED_V1\n${JSON.stringify({ rcSource: 'e'.repeat(40), rcSha256: 'f'.repeat(64), finalSource: final.source, finalSha256: final.sha256, finalChangedPaths: releasePaths, en: 'assessed', ja: 'assessed', finalDiffImpact: 'assessed', evaluatorClass: 'maintainer' })}`,
 };
 verifyH01Evidence(input().approval, h01, 'albert-einshutoin/cdn-security-framework');
 verifyH01Evidence(input().approval, { ...h01, body: h01.body.replace(JSON.stringify(releasePaths), JSON.stringify([...releasePaths].reverse())) }, 'albert-einshutoin/cdn-security-framework');
@@ -137,6 +137,55 @@ assert.throws(() => verifyH01Evidence(input().approval, { ...h01, body: h01.body
 assert.throws(() => verifyH01Evidence(input().approval, { ...h01, issue_url: 'https://api.github.com/repos/albert-einshutoin/cdn-security-framework/issues/895' }, 'albert-einshutoin/cdn-security-framework'), { name: 'AssertionError' });
 assert.throws(() => verifyH01Evidence(input().approval, { ...h01, body: h01.body.replace('assessed', 'pending') }, 'albert-einshutoin/cdn-security-framework'), { name: 'AssertionError' });
 assert.throws(() => verifyH01Evidence(input().approval, { ...h01, body: h01.body.replace(final.sha256, '0'.repeat(64)) }, 'albert-einshutoin/cdn-security-framework'), { name: 'AssertionError' });
+const h01WithClass = (evaluatorClass: unknown) => {
+  const record = JSON.parse(h01.body.slice('CSF_H01_ASSESSED_V1\n'.length));
+  if (evaluatorClass === undefined) delete record.evaluatorClass; else record.evaluatorClass = evaluatorClass;
+  return { ...h01, body: `CSF_H01_ASSESSED_V1\n${JSON.stringify(record)}` };
+};
+assert.equal(verifyH01Evidence(input().approval, h01WithClass('maintainer'), 'albert-einshutoin/cdn-security-framework'), 'maintainer');
+assert.equal(verifyH01Evidence(input().approval, h01WithClass('novice'), 'albert-einshutoin/cdn-security-framework'), 'novice');
+for (const [label, value] of [
+  ['missing evaluator class', undefined], ['null evaluator class', null], ['unknown evaluator class', 'expert'],
+  ['AI walkthrough class', 'ai'], ['AI walkthrough class (long form)', 'ai-walkthrough'], ['implementer rehearsal class', 'rehearsal'],
+  ['case variant class', 'Novice'], ['padded class', ' novice'], ['array class', ['novice']],
+] as const) {
+  assert.throws(() => verifyH01Evidence(input().approval, h01WithClass(value), 'albert-einshutoin/cdn-security-framework'),
+    /evaluator class is missing or not accepted/, label);
+}
+const h01WithRawTail = (tail: string) => {
+  const record = JSON.parse(h01.body.slice('CSF_H01_ASSESSED_V1\n'.length));
+  delete record.evaluatorClass;
+  return { ...h01, body: `CSF_H01_ASSESSED_V1\n${JSON.stringify(record).slice(0, -1)},${tail}}` };
+};
+assert.equal(verifyH01Evidence(input().approval, h01WithRawTail('"evaluatorClass": "novice"'), 'albert-einshutoin/cdn-security-framework'), 'novice');
+for (const [label, tail] of [
+  ['maintainer then novice', '"evaluatorClass":"maintainer","evaluatorClass":"novice"'],
+  ['ai then novice', '"evaluatorClass":"ai","evaluatorClass":"novice"'],
+  ['novice then maintainer', '"evaluatorClass":"novice","evaluatorClass":"maintainer"'],
+  ['novice then ai', '"evaluatorClass":"novice","evaluatorClass":"ai"'],
+  ['escaped duplicate key', '"evaluatorClass":"maintainer", "evaluator\\u0043lass" :"novice"'],
+  ['duplicate non-class key', '"evaluatorClass":"maintainer","en":"assessed"'],
+  ['nested duplicate class', '"evaluatorClass":"maintainer","notes":{"evaluatorClass":"maintainer","evaluatorClass":"novice"}'],
+  ['duplicate in array element object', '"evaluatorClass":"maintainer","sessions":[1,"x",{"lang":"en","lang":"ja"}]'],
+  ['deep nested duplicate', '"evaluatorClass":"maintainer","a":{"b":[{"c":{"d":[{"e":1,"e":2}]}}]}'],
+  ['nested escaped duplicate with whitespace', '"evaluatorClass":"maintainer","notes":{ "evaluatorClass" :\n"novice",\t"evaluator\\u0043lass"\r: "maintainer"}'],
+] as const) {
+  assert.throws(() => verifyH01Evidence(input().approval, h01WithRawTail(tail), 'albert-einshutoin/cdn-security-framework'),
+    /duplicate key/, label);
+}
+for (const [label, tail] of [
+  ['same key in different objects', '"evaluatorClass":"maintainer","notes":{"evaluatorClass":"novice"},"more":[{"evaluatorClass":"ai"},{"evaluatorClass":"novice"}]'],
+  ['key reused after a nested object closes', '"evaluatorClass":"maintainer","a":{"k":{"k":1},"j":[{"k":2}]},"k":3'],
+  ['key-like text inside string values', '"evaluatorClass":"maintainer","n":{"x":"}{\\"x\\":[","y":"\\\\"},"x":"\\"evaluatorClass\\":"'],
+] as const) {
+  assert.equal(verifyH01Evidence(input().approval, h01WithRawTail(tail), 'albert-einshutoin/cdn-security-framework'), 'maintainer', label);
+}
+for (const body of ['null', '[]', '"novice"']) {
+  assert.throws(() => verifyH01Evidence(input().approval, { ...h01, body: `CSF_H01_ASSESSED_V1\n${body}` }, 'albert-einshutoin/cdn-security-framework'),
+    /invalid H01 assessment record/, `non-object record ${body}`);
+}
+assert.match(describeH01EvaluatorClass('maintainer'), /^H01_EVALUATOR_CLASS=maintainer: .*not novice evidence/);
+assert.match(describeH01EvaluatorClass('novice'), /^H01_EVALUATOR_CLASS=novice: /);
 
 const go = input().approval;
 const comment = (id: number, decision: 'GO' | 'NO_GO') => ({
