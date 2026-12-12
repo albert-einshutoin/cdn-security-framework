@@ -109,7 +109,7 @@ Curated boundaries, checked 2026-10-26 (stable versions only):
 
 Version matching does not prove the vulnerable feature is enabled. An explicit
 static export has no relevant Next.js server runtime; an unknown deployment
-stops generation and the live check (the check reports `not-declared` first when valid inputs declare `next` in no dependency table). A version outside a listed range is only
+stops generation and the live check (the check reports `not-declared` first when valid inputs declare `next` in none of `dependencies`, `optionalDependencies` or `devDependencies`). A version outside a listed range is only
 `not-affected-version` for that entry. Catalog changes require vendor-source and
 boundary-test review; an updated, withdrawn, or contradictory advisory requires
 reassessment. A contradictory live version range fails the check.
@@ -167,7 +167,7 @@ The GitHub API endpoint is fixed. The check is bounded to 100 entries, 4 MiB,
 and 10 seconds; a next page, unavailable or invalid response, or unknown version
 or deployment never produces a clean result. Exit `0` means no actionable result
 within this scope, `2` means action is needed, and `1` means the check is unknown,
-input is invalid, or `next` is in no dependency table (`not-declared`, defined below). Coverage is limited to direct production `next`, the listed
+input is invalid, or `next` is in none of `dependencies`, `optionalDependencies` or `devDependencies` (`not-declared`, defined below). Coverage is limited to direct production `next`, the listed
 vendor catalog, and public GitHub-reviewed advisories. The check time and input digests do not attest the
 running deployment or CDN attachment. Upgrading Next.js according to the vendor
 advisory is the permanent remedy.
@@ -191,13 +191,16 @@ Other inputs end as follows:
 - `APPLICATION_INPUT_INVALID`, which stops generation and the check:
   - a file outside the workspace, not a regular file, larger than 8 MiB or not UTF-8;
   - JSON that does not parse or is not an object;
-  - with a v2/v3 lock that has a root entry: a dependency table that is not an
-    object of strings, or a manifest whose `name`, `version` or dependency tables
-    differ from that root.
+  - with a v2/v3 lock that has a root entry: a `dependencies`, `optionalDependencies` or `devDependencies` table
+    that is not an object of strings, or a manifest whose `name`, `version` or
+    one of those tables differs from that root.
+    `peerDependencies` is not read.
 - `not-declared`: the inputs are valid, the lock is v2/v3 with a root entry, and
   `next` is in none of `dependencies`, `optionalDependencies` or `devDependencies`.
-  Generation still writes a candidate, without the header block. `advisory check`
-  reports `status: not-declared` and exits `1`.
+  With a known deployment (`self-hosted` or `static-export`), generation still
+  writes a candidate, without the header block; with an `unknown` deployment it
+  stops with `APPLICATION_ANALYSIS_UNKNOWN`. `advisory check` reports
+  `status: not-declared` and exits `1` for every deployment.
 - `unknown`, which stops generation with `APPLICATION_ANALYSIS_UNKNOWN` for every
   deployment and makes the check exit `1`:
   - another lockfile version, or a lock without a root entry;

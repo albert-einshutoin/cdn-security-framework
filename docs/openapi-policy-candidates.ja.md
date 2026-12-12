@@ -100,7 +100,7 @@ curated境界（2026-10-26確認、安定版のみ）:
 | [Turbopack middleware bypass](https://github.com/vercel/next.js/security/advisories/GHSA-6gpp-xcg3-4w24) | `>=16.0.0 <16.2.11` | `upgrade-required` |
 
 版の一致は脆弱なfeatureの有効化を証明しません。明示したstatic exportには対象のNext.js
-server runtimeがなく、未知のdeploymentは生成とlive照会を停止します（有効な入力のどの依存表にも`next`がなければ、照会は先に`not-declared`を返します）。範囲外の版は
+server runtimeがなく、未知のdeploymentは生成とlive照会を停止します（有効な入力の`dependencies`、`optionalDependencies`、`devDependencies`のどれにも`next`がなければ、照会は先に`not-declared`を返します）。範囲外の版は
 その項目のみ`not-affected-version`です。catalog更新はvendor原典と境界テストのreviewを
 要し、更新・撤回・矛盾したadvisoryは再評価します。live feedの版境界矛盾はErrorです。
 
@@ -150,7 +150,7 @@ GitHubの公開・審査済みnpm advisoryで照会します。結果はJSONで�
 
 照会先は固定のGitHub APIです。最大100件・4 MiB・10秒で、続きのページ、取得失敗、
 不正応答、版または実行方式の不明を成功扱いしません。終了コードは範囲内で対応が必要な結果なし`0`、
-対応が必要`2`、判断不能・不正入力・`next`がどの依存表にもない場合（`not-declared`、後述）`1`です。対象範囲は直接の本番用`next`、
+対応が必要`2`、判断不能・不正入力・`next`が`dependencies`、`optionalDependencies`、`devDependencies`のどれにもない場合（`not-declared`、後述）`1`です。対象範囲は直接の本番用`next`、
 列挙したvendor catalog、GitHub審査済みの公開advisoryに限られます。結果の時刻・入力digestは実際の稼働版や
 CDN適用状態の証拠ではありません。恒久対応はadvisoryに沿ったNext.jsの更新です。
 
@@ -172,12 +172,14 @@ lockfile v2/v3で、直接の本番用`next`依存が公開npm registryの安定
 - `APPLICATION_INPUT_INVALID`（生成も確認も止まります）:
   - workspace外、通常fileでない、8 MiB超、UTF-8でないfile
   - 解析できない、またはobjectでないJSON
-  - root entryのあるv2/v3 lockで、依存表が文字列のobjectでない場合、またはmanifestの
-    `name`、`version`、依存表がそのrootと一致しない場合
+  - root entryのあるv2/v3 lockで、`dependencies`、`optionalDependencies`、`devDependencies`の表が
+    文字列のobjectでない場合、またはmanifestの`name`、`version`、これらの表が
+    そのrootと一致しない場合。`peerDependencies`は読みません。
 - `not-declared`: 入力が有効で、lockがroot entryのあるv2/v3であり、`next`が
   `dependencies`、`optionalDependencies`、`devDependencies`のどれにもない場合です。
-  生成はheader blockなしの候補を書き出します。`advisory check`は
-  `status: not-declared`を報告し、`1`で終了します。
+  既知のdeployment（`self-hosted`または`static-export`）では、生成はheader blockなしの
+  候補を書き出します。`unknown`のdeploymentでは`APPLICATION_ANALYSIS_UNKNOWN`で止まります。
+  `advisory check`はどのdeploymentでも`status: not-declared`を報告し、`1`で終了します。
 - `unknown`（どのdeploymentでも生成は`APPLICATION_ANALYSIS_UNKNOWN`で止まり、
   確認は`1`で終了します）:
   - 別のlockfile version、またはroot entryのないlock
