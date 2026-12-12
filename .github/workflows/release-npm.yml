@@ -1,9 +1,6 @@
 name: Release to npm
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
@@ -24,6 +21,9 @@ concurrency:
 
 jobs:
   publish:
+    # Run only when release-request.yml dispatched this on main and github-actions[bot] also
+    # started this attempt; other starts and human re-runs are skipped before npm-release approval.
+    if: github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: npm-release
     env:
@@ -32,6 +32,13 @@ jobs:
       EDGE_ADMIN_TOKEN: ci-build-token-not-for-deploy
       ORIGIN_SECRET: ci-origin-secret-not-for-deploy
     steps:
+      # Second layer: fail before checkout if the job condition above is ever bypassed.
+      - name: Require release-request dispatch on main
+        if: github.actor != 'github-actions[bot]' || github.triggering_actor != 'github-actions[bot]' || github.ref != 'refs/heads/main'
+        run: |
+          echo "Start releases with release-request.yml, from main."
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
