@@ -167,7 +167,7 @@ The GitHub API endpoint is fixed. The check is bounded to 100 entries, 4 MiB,
 and 10 seconds; a next page, unavailable or invalid response, or unknown version
 or deployment never produces a clean result. Exit `0` means no actionable result
 within this scope, `2` means action is needed, and `1` means the check is unknown,
-input is invalid, or no direct production `next` is declared (`not-declared`). Coverage is limited to direct production `next`, the listed
+input is invalid, or `next` is in no dependency table (`not-declared`, defined below). Coverage is limited to direct production `next`, the listed
 vendor catalog, and public GitHub-reviewed advisories. The check time and input digests do not attest the
 running deployment or CDN attachment. Upgrading Next.js according to the vendor
 advisory is the permanent remedy.
