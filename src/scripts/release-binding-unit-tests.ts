@@ -119,6 +119,12 @@ assert.equal(publishPermissions['id-token'], 'write', 'npm provenance requires i
 const releaseTriggers = (releaseWorkflow as unknown as { on: Record<string, { inputs?: Record<string, { required?: boolean }> } | null> }).on;
 assert.deepEqual(Object.keys(releaseTriggers), ['workflow_dispatch'], 'release workflow must be dispatch-only (no tag push trigger)');
 assert.equal(releaseTriggers.workflow_dispatch?.inputs?.tag?.required, true, 'release dispatch requires a tag input');
+const publishSteps = (releaseWorkflow as unknown as { jobs: { publish: { steps: Array<{ name?: string; if?: string; run?: string }> } } }).jobs.publish.steps;
+const releaseGate = publishSteps[0];
+assert.equal(releaseGate?.name, 'Require release-request dispatch on main', 'release gate must be the first publish step');
+assert.match(releaseGate.if ?? '', /github\.actor != 'github-actions\[bot\]'/, 'release gate must reject runs not started by github-actions[bot]');
+assert.match(releaseGate.if ?? '', /github\.ref != 'refs\/heads\/main'/, 'release gate must reject a non-main ref');
+assert.match(releaseGate.run ?? '', /exit 1/, 'release gate must fail closed');
 const requestSource = fs.readFileSync('.github/workflows/release-request.yml', 'utf8');
 const requestWorkflow = load(requestSource) as {
   on: Record<string, { inputs?: Record<string, { required?: boolean }> } | null>;

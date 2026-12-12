@@ -70,7 +70,7 @@
 - `analyze` の出力で機密値をredactします。[#1025](https://github.com/albert-einshutoin/cdn-security-framework/pull/1025)
 - 通常modeの生成Terraform JSONで `${` と `%{` をescapeし、policy文字列がtemplate補間にならないようにしました。明示Free modeでは代わりに拒否します（Upgrade notes参照）。[#1143](https://github.com/albert-einshutoin/cdn-security-framework/pull/1143) [#1141](https://github.com/albert-einshutoin/cdn-security-framework/pull/1141)
 - 依存関係のsecurity修正（`fast-uri`、`source-map-js`、criticalな `npm audit` 指摘）。[#1014](https://github.com/albert-einshutoin/cdn-security-framework/pull/1014) [#1093](https://github.com/albert-einshutoin/cdn-security-framework/pull/1093) [#1166](https://github.com/albert-einshutoin/cdn-security-framework/pull/1166)
-- npmリリースはowner専用の `release-request.yml` からのみ開始し、`GITHUB_TOKEN` で `release-npm.yml` をdispatchします。tagのpushではリリースは開始しません。`npm-release` jobを承認する人間は1人です。release verifierは、environmentが `can_admins_bypass: false` を報告しない限りfail closedで停止します。[#1186](https://github.com/albert-einshutoin/cdn-security-framework/pull/1186)
+- npmリリースはowner専用の `release-request.yml` からのみ開始し、`GITHUB_TOKEN` で `release-npm.yml` をdispatchします。tagのpushではリリースは開始せず、`release-npm.yml` は `main` 上で `github-actions[bot]` が起動したrun以外を最初のstepで失敗させます。`npm-release` jobを承認する人間は1人です。release verifierは、environmentが `can_admins_bypass: false` を報告しない限りfail closedで停止します。[#1186](https://github.com/albert-einshutoin/cdn-security-framework/pull/1186)
 
 ### Fixed
 

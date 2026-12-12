@@ -70,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `analyze` output redacts sensitive values. [#1025](https://github.com/albert-einshutoin/cdn-security-framework/pull/1025)
 - In default mode, generated Terraform JSON escapes `${` and `%{` so policy strings cannot become template interpolation; explicit Free mode rejects them instead (see Upgrade notes). [#1143](https://github.com/albert-einshutoin/cdn-security-framework/pull/1143) [#1141](https://github.com/albert-einshutoin/cdn-security-framework/pull/1141)
 - Dependency security fixes (`fast-uri`, `source-map-js`, and a critical `npm audit` finding). [#1014](https://github.com/albert-einshutoin/cdn-security-framework/pull/1014) [#1093](https://github.com/albert-einshutoin/cdn-security-framework/pull/1093) [#1166](https://github.com/albert-einshutoin/cdn-security-framework/pull/1166)
-- npm releases start only through the owner-only `release-request.yml`, which dispatches `release-npm.yml` with `GITHUB_TOKEN`; a tag push no longer starts a release. One human approves the `npm-release` job. The release verifier now fails closed unless the environment reports `can_admins_bypass: false`. [#1186](https://github.com/albert-einshutoin/cdn-security-framework/pull/1186)
+- npm releases start only through the owner-only `release-request.yml`, which dispatches `release-npm.yml` with `GITHUB_TOKEN`; a tag push no longer starts a release, and `release-npm.yml` fails its first step unless `github-actions[bot]` started it on `main`. One human approves the `npm-release` job. The release verifier now fails closed unless the environment reports `can_admins_bypass: false`. [#1186](https://github.com/albert-einshutoin/cdn-security-framework/pull/1186)
 
 ### Fixed
 
