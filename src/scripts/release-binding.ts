@@ -75,6 +75,30 @@ export function describeH01EvaluatorClass(evaluatorClass: H01EvaluatorClass): st
     : 'H01_EVALUATOR_CLASS=maintainer: owner-recorded maintainer walkthrough; not novice evidence. Novice comprehension and the novice ten-minute target remain unconfirmed.';
 }
 
+// Lists the decoded keys of the top-level object in text that JSON.parse has already accepted.
+function topLevelObjectKeys(text: string): string[] {
+  const keys: string[] = [];
+  let depth = 0;
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if (char === '"') {
+      let end = index + 1;
+      while (text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      const token = text.slice(index, end + 1);
+      index = end + 1;
+      let next = index;
+      while (/[ \t\n\r]/.test(text[next] ?? '')) next += 1;
+      if (depth === 1 && text[next] === ':') keys.push(JSON.parse(token) as string);
+      continue;
+    }
+    if (char === '{' || char === '[') depth += 1;
+    else if (char === '}' || char === ']') depth -= 1;
+    index += 1;
+  }
+  return keys;
+}
+
 export function verifyH01Evidence(approval: Approval, comment: ApprovalComment, repository: string): H01EvaluatorClass {
   const prefix = `https://github.com/${repository}/issues/890#issuecomment-`;
   const id = approval.h01Evidence.startsWith(prefix) ? approval.h01Evidence.slice(prefix.length) : '';
@@ -83,9 +107,14 @@ export function verifyH01Evidence(approval: Approval, comment: ApprovalComment, 
   assert.equal(comment.user?.login, repository.split('/')[0], 'H01 assessment is not owner-confirmed');
   assert.equal(comment.author_association, 'OWNER', 'H01 assessment author is not repository owner');
   assert.ok(comment.body.startsWith('CSF_H01_ASSESSED_V1\n'), 'H01 preparation is not an assessed result');
+  const recordText = comment.body.slice('CSF_H01_ASSESSED_V1\n'.length);
   let result: Record<string, unknown>;
-  try { result = JSON.parse(comment.body.slice('CSF_H01_ASSESSED_V1\n'.length)); }
+  try { result = JSON.parse(recordText); }
   catch { throw new assert.AssertionError({ message: 'invalid H01 assessment record' }); }
+  assert.ok(result !== null && typeof result === 'object' && !Array.isArray(result), 'invalid H01 assessment record');
+  // JSON.parse keeps the last duplicate key, so a record could carry two evaluator classes.
+  const keys = topLevelObjectKeys(recordText);
+  assert.ok(new Set(keys).size === keys.length, 'H01 assessment record has a duplicate key');
   assert.equal(result.rcSource, approval.rc.source, 'H01 assessed source mismatch');
   assert.equal(result.rcSha256, approval.rc.sha256, 'H01 assessed tarball mismatch');
   assert.equal(result.finalSource, approval.final.source, 'H01 final-candidate impact source mismatch');
