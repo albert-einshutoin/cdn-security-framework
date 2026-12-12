@@ -165,9 +165,20 @@ for (const [label, tail] of [
   ['novice then ai', '"evaluatorClass":"novice","evaluatorClass":"ai"'],
   ['escaped duplicate key', '"evaluatorClass":"maintainer", "evaluator\\u0043lass" :"novice"'],
   ['duplicate non-class key', '"evaluatorClass":"maintainer","en":"assessed"'],
+  ['nested duplicate class', '"evaluatorClass":"maintainer","notes":{"evaluatorClass":"maintainer","evaluatorClass":"novice"}'],
+  ['duplicate in array element object', '"evaluatorClass":"maintainer","sessions":[1,"x",{"lang":"en","lang":"ja"}]'],
+  ['deep nested duplicate', '"evaluatorClass":"maintainer","a":{"b":[{"c":{"d":[{"e":1,"e":2}]}}]}'],
+  ['nested escaped duplicate with whitespace', '"evaluatorClass":"maintainer","notes":{ "evaluatorClass" :\n"novice",\t"evaluator\\u0043lass"\r: "maintainer"}'],
 ] as const) {
   assert.throws(() => verifyH01Evidence(input().approval, h01WithRawTail(tail), 'albert-einshutoin/cdn-security-framework'),
     /duplicate key/, label);
+}
+for (const [label, tail] of [
+  ['same key in different objects', '"evaluatorClass":"maintainer","notes":{"evaluatorClass":"novice"},"more":[{"evaluatorClass":"ai"},{"evaluatorClass":"novice"}]'],
+  ['key reused after a nested object closes', '"evaluatorClass":"maintainer","a":{"k":{"k":1},"j":[{"k":2}]},"k":3'],
+  ['key-like text inside string values', '"evaluatorClass":"maintainer","n":{"x":"}{\\"x\\":[","y":"\\\\"},"x":"\\"evaluatorClass\\":"'],
+] as const) {
+  assert.equal(verifyH01Evidence(input().approval, h01WithRawTail(tail), 'albert-einshutoin/cdn-security-framework'), 'maintainer', label);
 }
 for (const body of ['null', '[]', '"novice"']) {
   assert.throws(() => verifyH01Evidence(input().approval, { ...h01, body: `CSF_H01_ASSESSED_V1\n${body}` }, 'albert-einshutoin/cdn-security-framework'),

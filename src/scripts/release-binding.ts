@@ -75,10 +75,10 @@ export function describeH01EvaluatorClass(evaluatorClass: H01EvaluatorClass): st
     : 'H01_EVALUATOR_CLASS=maintainer: owner-recorded maintainer walkthrough; not novice evidence. Novice comprehension and the novice ten-minute target remain unconfirmed.';
 }
 
-// Lists the decoded keys of the top-level object in text that JSON.parse has already accepted.
-function topLevelObjectKeys(text: string): string[] {
-  const keys: string[] = [];
-  let depth = 0;
+// Reports whether any single object, at any depth, repeats a key in text that JSON.parse has
+// already accepted. The same key in two different objects is valid JSON and is not a duplicate.
+function hasDuplicateObjectKey(text: string): boolean {
+  const open: Array<Set<string> | null> = []; // one entry per open container; null for an array
   let index = 0;
   while (index < text.length) {
     const char = text[index];
@@ -89,14 +89,20 @@ function topLevelObjectKeys(text: string): string[] {
       index = end + 1;
       let next = index;
       while (/[ \t\n\r]/.test(text[next] ?? '')) next += 1;
-      if (depth === 1 && text[next] === ':') keys.push(JSON.parse(token) as string);
+      const keys = open[open.length - 1];
+      if (keys && text[next] === ':') {
+        const key = JSON.parse(token) as string;
+        if (keys.has(key)) return true;
+        keys.add(key);
+      }
       continue;
     }
-    if (char === '{' || char === '[') depth += 1;
-    else if (char === '}' || char === ']') depth -= 1;
+    if (char === '{') open.push(new Set());
+    else if (char === '[') open.push(null);
+    else if (char === '}' || char === ']') open.pop();
     index += 1;
   }
-  return keys;
+  return false;
 }
 
 export function verifyH01Evidence(approval: Approval, comment: ApprovalComment, repository: string): H01EvaluatorClass {
@@ -113,8 +119,7 @@ export function verifyH01Evidence(approval: Approval, comment: ApprovalComment, 
   catch { throw new assert.AssertionError({ message: 'invalid H01 assessment record' }); }
   assert.ok(result !== null && typeof result === 'object' && !Array.isArray(result), 'invalid H01 assessment record');
   // JSON.parse keeps the last duplicate key, so a record could carry two evaluator classes.
-  const keys = topLevelObjectKeys(recordText);
-  assert.ok(new Set(keys).size === keys.length, 'H01 assessment record has a duplicate key');
+  assert.ok(!hasDuplicateObjectKey(recordText), 'H01 assessment record has a duplicate key');
   assert.equal(result.rcSource, approval.rc.source, 'H01 assessed source mismatch');
   assert.equal(result.rcSha256, approval.rc.sha256, 'H01 assessed tarball mismatch');
   assert.equal(result.finalSource, approval.final.source, 'H01 final-candidate impact source mismatch');
