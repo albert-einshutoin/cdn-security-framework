@@ -10,7 +10,7 @@
 
 ## User entry points
 
-- `npx cdn-security doctor [--policy p] [--report path | --no-report] [--strict]`
+- `npx cdn-security doctor [--policy p] [--out-dir dir] [--report path | --no-report] [--strict]`
 
 ## Verification procedure
 
@@ -31,5 +31,5 @@ SUMMARY: 4 pass, 0 fail, 0 skip
 ## Gotchas
 
 - Without `--report` or `--no-report`, doctor writes `doctor-report.json` in the current directory (gitignored). The script writes the report under `$VERIFY_DIR`.
-- `doctor` is not read-only. The `dist_edge_writable` and `dist_infra_writable` checks create `dist/edge/` and `dist/infra/` under the current directory when they are missing, and delete only their probe files. Both paths are gitignored, and `git clean -fdX -- dist` removes them.
+- `doctor` is not read-only. The `dist_edge_writable` and `dist_infra_writable` checks create `dist/edge/` and `dist/infra/` under the current directory when they are missing, and delete only their probe files. Both paths are gitignored, and `git clean -fdX -- dist` removes them. With `--out-dir <dir>` they probe `<dir>/edge/` and `<dir>/infra/` instead. Without `--out-dir`, an unwritable `dist/infra/` is `[WARN ]` (exit 0 unless `--strict`); with `--out-dir`, an unwritable target is `[FAIL ]`.
 - Failing checks go to stderr. Passing, warning and skipped checks go to stdout. The summary line goes to stdout when no check fails, warnings included: with npm off `PATH` (`PATH=/usr/bin:/bin /abs/path/node bin/cli.js doctor --no-report`) stdout shows `[WARN ] npm_dependencies: Could not run \`npm ls\` ...` then `[doctor] all checks passed.`, exit 0, so `doctor --no-report | tail -1` prints the summary. When a check fails it goes to stderr (`[doctor] 1 failing check(s). See above.`, exit 1) and `doctor --no-report 2>/dev/null | tail -1` prints the last stdout check line instead. With `--strict`, a warning makes doctor exit 1 with `[doctor] strict mode failed because 1 warning check(s) were reported.` on stderr.

@@ -12,13 +12,18 @@ assertSupportedNode(require.main === module);
  * without spawning a subprocess.
  *
  * Contract:
- *   input:  { cwd, pkgRoot, policyPath?, reportPath? }
+ *   input:  { cwd, pkgRoot, policyPath?, reportPath?, outDir? }
  *   output: { exitCode, report }
  *   report: { generatedAt, cdnSecurityVersion, checks: [{ name, status, detail }] }
  *
  *   status ∈ { pass, fail, warn, skip }
  *   exitCode = 0 when no check has status === 'fail', else 1. In strict mode,
  *   warn checks also produce exitCode 1.
+ *
+ *   Output checks probe `<outDir>/edge` and `<outDir>/infra`, matching
+ *   `build --out-dir` (default `dist`). Without an explicit outDir, an
+ *   unwritable default `dist/infra` is a warn: pipelines that build to another
+ *   directory never write there. An explicit outDir fails closed.
  */
 
 const fs = require('fs');
@@ -35,6 +40,7 @@ const CHECK_ENV_VARS = 'env_vars_referenced_by_policy';
 const CHECK_DIST_WRITABLE = 'dist_edge_writable';
 const CHECK_DIST_INFRA_WRITABLE = 'dist_infra_writable';
 const CHECK_DEPENDENCIES = 'npm_dependencies';
+const DEFAULT_OUT_DIR = 'dist';
 
 const MIN_NODE_VERSION = '20.17.0';
 const MIN_NODE_MAJOR = Number(MIN_NODE_VERSION.split('.')[0]);
@@ -51,6 +57,7 @@ type DoctorOptions = {
   pkgRoot?: string;
   policyPath?: string;
   reportPath?: string;
+  outDir?: string;
   envProvider?: EnvProvider;
   spawnSync?: SpawnSyncImpl;
   log?: boolean;
@@ -211,12 +218,23 @@ function checkEnvVars(policyDoc: any, envProvider: EnvProvider): CheckRow {
   );
 }
 
-function checkDistWritable(cwd: string): CheckRow {
-  return checkOutputWritable(cwd, 'edge', CHECK_DIST_WRITABLE);
+type OutputTarget = { dir: string; label: string; explicit: boolean };
+
+function resolveOutputTarget(cwd: string, outDir?: string): OutputTarget {
+  if (!outDir) {
+    return { dir: path.join(cwd, DEFAULT_OUT_DIR), label: DEFAULT_OUT_DIR, explicit: false };
+  }
+  const dir = path.isAbsolute(outDir) ? outDir : path.join(cwd, outDir);
+  return { dir, label: outDir.replace(/[\\/]+$/, ''), explicit: true };
 }
 
-function checkOutputWritable(cwd: string, leaf: 'edge' | 'infra', name: string): CheckRow {
-  const dir = path.join(cwd, 'dist', leaf);
+function checkDistWritable(cwd: string, outDir?: string): CheckRow {
+  return checkOutputWritable(resolveOutputTarget(cwd, outDir), 'edge', CHECK_DIST_WRITABLE);
+}
+
+function checkOutputWritable(target: OutputTarget, leaf: 'edge' | 'infra', name: string): CheckRow {
+  const dir = path.join(target.dir, leaf);
+  const shown = `${target.label}/${leaf}/`;
   try {
     fs.mkdirSync(dir, { recursive: true });
     const probe = path.join(dir, `.doctor-write-probe-${crypto.randomUUID()}`);
@@ -231,11 +249,17 @@ function checkOutputWritable(cwd: string, leaf: 'edge' | 'infra', name: string):
         fs.unlinkSync(probe);
       }
     }
-    return pass(name, `dist/${leaf}/ is writable (${dir}).`);
+    return pass(name, `${shown} is writable (${dir}).`);
   } catch (e: unknown) {
+    if (leaf === 'infra' && !target.explicit) {
+      return warn(
+        name,
+        `Cannot write to ${shown}: ${errorMessage(e)}. A build to the default output directory will fail; if you build with \`--out-dir <dir>\`, pass the same \`--out-dir\` to doctor to check that directory instead.`
+      );
+    }
     return fail(
       name,
-      `Cannot write to dist/${leaf}/: ${errorMessage(e)}. Check filesystem permissions — build will fail.`
+      `Cannot write to ${shown}: ${errorMessage(e)}. Check filesystem permissions — build will fail.`
     );
   }
 }
@@ -304,8 +328,9 @@ function runDoctor(opts?: DoctorOptions) {
 
   checks.push(checkSchemaVersion(policyDoc));
   checks.push(checkEnvVars(policyDoc, envProvider));
-  checks.push(checkDistWritable(cwd));
-  checks.push(checkOutputWritable(cwd, 'infra', CHECK_DIST_INFRA_WRITABLE));
+  const outputTarget = resolveOutputTarget(cwd, opts && opts.outDir);
+  checks.push(checkOutputWritable(outputTarget, 'edge', CHECK_DIST_WRITABLE));
+  checks.push(checkOutputWritable(outputTarget, 'infra', CHECK_DIST_INFRA_WRITABLE));
   checks.push(checkDependencies(cwd, spawnSyncImpl));
 
   const strict = Boolean(opts && opts.strict);

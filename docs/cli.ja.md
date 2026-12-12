@@ -347,7 +347,15 @@ npx cdn-security doctor                               # pass/fail レポート�
 npx cdn-security doctor --policy policy/security.yml
 npx cdn-security doctor --strict                      # warn も失敗扱いにする
 npx cdn-security doctor --no-report                   # JSON レポートを生成しない
+npx cdn-security doctor --out-dir build/cdn           # `build --out-dir build/cdn` の出力先を検査
 ```
+
+フラグ:
+
+- `-p, --policy <path>` — 検査するポリシーファイル（デフォルト `policy/security.yml` → `policy/base.yml`）
+- `-o, --out-dir <dir>` — 検査するビルド出力先。`build --out-dir` と同じ意味で、出力先のチェックは `<dir>/edge/` と `<dir>/infra/` を調べます。デフォルト `dist`。
+- `--report <path>` / `--no-report` — JSON レポートの出力先（デフォルト `doctor-report.json`）、または生成しない
+- `--strict` — `warn` チェックも失敗扱いにする
 
 以下のチェックを順に実行します。
 
@@ -358,13 +366,15 @@ npx cdn-security doctor --no-report                   # JSON レポートを生�
 | `policy_parses` | YAML パースエラー、またはトップレベルがオブジェクトでない |
 | `policy_schema_version` | `version` がない、または CLI が対応するスキーマ（現状 v2）と不一致 |
 | `env_vars_referenced_by_policy` | `routes[].auth_gate.{token_env,credentials_env,secret_env}` や `origin.auth.secret_env` が参照する環境変数のいずれかが未設定 / 空。CloudFront Functions はランタイムで env を読めないため、ビルド時に焼き込みます。空のまま通すと silent auth bypass の原因になります。 |
-| `dist_edge_writable` | `dist/edge/` に書き込めない |
-| `dist_infra_writable` | `dist/infra/` に書き込めない |
+| `dist_edge_writable` | `<out-dir>/edge/`（デフォルト `dist/edge/`）に書き込めない |
+| `dist_infra_writable` | `--out-dir` 指定時に `<out-dir>/infra/` に書き込めない。`--out-dir` を指定しない場合、デフォルトの `dist/infra/` に書き込めなくても fail ではなく `warn` です。別の出力先にビルドするパイプラインは `dist/infra/` に書き込まないためで、警告は `dist` へのビルドが失敗することを示し、`--out-dir` を案内します。 |
 | `npm_dependencies` | `npm ls --depth=0 --json` が `problems[]` を返す。npm 自体がない環境では fail ではなく warn になります。 |
 
 失敗チェックが 1 件もなければ exit `0`、あれば `1`。`--strict` では warn チェックも失敗扱いにします。デフォルトで `doctor-report.json` を書き出すので CI artifact にアップロードできます。
 
-出力先の2つのチェックは、存在しないディレクトリを作り、それぞれ一意のプローブファイルを排他的に作成・書き込み・削除します。既存ファイルやプローブ名のsymlinkを保護します。プローブの作成・書き込み・後片付けに失敗すると該当チェックは失敗し、出力ディレクトリは後続のビルド用に残ります。
+出力先の2つのチェックは、存在しないディレクトリを作り、それぞれ一意のプローブファイルを排他的に作成・書き込み・削除します。既存ファイルやプローブ名のsymlinkを保護します。プローブの作成・書き込み・後片付けに失敗すると該当チェックは失敗し（上記のデフォルト `dist/infra/` の場合は warn）、出力ディレクトリは後続のビルド用に残ります。
+
+CI で `--out-dir` を使ってビルドする場合は、同じ値を `doctor` にも渡すと、実際にビルドが書き込むディレクトリを検査できます。明示した出力先に書き込めない場合は `Cannot write to <dir>/infra/: ... build will fail.` で失敗します。デフォルトの `dist/infra/` の警告でパイプラインを止めたい場合は `--strict` を使ってください。
 
 ### CI 利用例
 

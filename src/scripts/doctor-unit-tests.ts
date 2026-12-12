@@ -40,7 +40,7 @@ function mktmp(prefix = 'doctor-unit-') {
 
 const repoRoot = path.join(__dirname, '..');
 
-function runWritableDoctor(tmp: string) {
+function runWritableDoctor(tmp: string, extra: Record<string, unknown> = {}) {
   fs.mkdirSync(path.join(tmp, 'policy'), { recursive: true });
   fs.writeFileSync(path.join(tmp, 'policy', 'security.yml'), 'version: 2\nrequest:\n  allow_methods: [GET]\nresponse_headers: {}\n');
   return runDoctor({
@@ -50,8 +50,19 @@ function runWritableDoctor(tmp: string) {
     spawnSync: (): { stdout: string } => ({ stdout: JSON.stringify({ problems: [] }) }),
     log: false,
     reportPath: 'doctor-report.json',
+    ...extra,
   });
 }
+
+// Without --out-dir, only the default dist/infra row is advisory; edge and explicit targets fail closed.
+function expectedOutputStatus(leaf: string, outDir: string | undefined) {
+  return leaf === 'infra' && outDir === undefined ? 'warn' : 'fail';
+}
+
+const OUTPUT_MODES: Array<{ label: string; outDir: string | undefined }> = [
+  { label: 'default dist', outDir: undefined },
+  { label: '--out-dir', outDir: 'custom-out' },
+];
 
 // ---- collectReferencedEnvVars --------------------------------------------
 
@@ -286,103 +297,182 @@ for (const leaf of ['edge', 'infra']) {
     });
   }
 
-  test(`runDoctor: fails when dist/${leaf} cannot be created`, () => {
+  test(`runDoctor: unwritable default dist/${leaf} is ${expectedOutputStatus(leaf, undefined)} and names --out-dir`, () => {
     const tmp = mktmp();
     try {
       fs.mkdirSync(path.join(tmp, 'dist'));
       fs.writeFileSync(path.join(tmp, 'dist', leaf), 'keep obstructing file');
       const result = runWritableDoctor(tmp);
-      assert.strictEqual(result.exitCode, 1);
+      const expected = expectedOutputStatus(leaf, undefined);
+      assert.strictEqual(result.exitCode, expected === 'fail' ? 1 : 0);
       const check = result.report.checks.find((c: any) => c.name === `dist_${leaf}_writable`);
-      assert.strictEqual(check?.status, 'fail');
+      assert.strictEqual(check?.status, expected);
       assert.ok(check.detail.includes(`dist/${leaf}/`));
+      if (expected === 'warn') assert.ok(check.detail.includes('--out-dir'));
       assert.strictEqual(fs.readFileSync(path.join(tmp, 'dist', leaf), 'utf8'), 'keep obstructing file');
       const written = JSON.parse(fs.readFileSync(path.join(tmp, 'doctor-report.json'), 'utf8'));
-      assert.strictEqual(written.checks.find((c: any) => c.name === `dist_${leaf}_writable`)?.status, 'fail');
+      assert.strictEqual(written.checks.find((c: any) => c.name === `dist_${leaf}_writable`)?.status, expected);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test(`runDoctor: --out-dir fails when <out-dir>/${leaf} cannot be created`, () => {
+    const tmp = mktmp();
+    try {
+      fs.mkdirSync(path.join(tmp, 'custom-out'));
+      fs.writeFileSync(path.join(tmp, 'custom-out', leaf), 'keep obstructing file');
+      const result = runWritableDoctor(tmp, { outDir: 'custom-out' });
+      assert.strictEqual(result.exitCode, 1);
+      const check = result.report.checks.find((c: any) => c.name === `dist_${leaf}_writable`);
+      assert.strictEqual(check?.status, 'fail');
+      assert.ok(check.detail.includes(`custom-out/${leaf}/`));
+      assert.ok(check.detail.includes('build will fail'));
+      assert.strictEqual(fs.readFileSync(path.join(tmp, 'custom-out', leaf), 'utf8'), 'keep obstructing file');
+      assert.ok(!fs.existsSync(path.join(tmp, 'dist')), 'explicit --out-dir must not probe dist/');
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 }
 
-for (const kind of ['file', 'symlink']) {
-  test(`runDoctor: exclusive probe collision preserves existing ${kind} and fails closed`, () => {
+test('runDoctor: unwritable default dist/infra does not block a build to another --out-dir (repro)', () => {
+  const tmp = mktmp();
+  try {
+    fs.mkdirSync(path.join(tmp, 'dist'));
+    fs.writeFileSync(path.join(tmp, 'dist', 'infra'), 'regular file');
+    const result = runWritableDoctor(tmp, { reportPath: null });
+    assert.strictEqual(result.exitCode, 0);
+    const infra = result.report.checks.find((c: any) => c.name === 'dist_infra_writable');
+    assert.strictEqual(infra?.status, 'warn');
+    assert.ok(infra.detail.includes('--out-dir'));
+    assert.strictEqual(result.report.checks.filter((c: any) => c.status === 'fail').length, 0);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('runDoctor: unwritable default dist/infra still fails --strict', () => {
+  const tmp = mktmp();
+  try {
+    fs.mkdirSync(path.join(tmp, 'dist'));
+    fs.writeFileSync(path.join(tmp, 'dist', 'infra'), 'regular file');
+    const result = runWritableDoctor(tmp, { reportPath: null, strict: true });
+    assert.strictEqual(result.exitCode, 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+for (const outDir of ['custom-out', 'ABSOLUTE']) {
+  test(`runDoctor: --out-dir (${outDir === 'ABSOLUTE' ? 'absolute' : 'relative'}) writable target passes and ignores broken dist/`, () => {
     const tmp = mktmp();
-    const originalUuid = crypto.randomUUID;
     try {
-      const target = path.join(tmp, 'existing-output.txt');
-      fs.writeFileSync(target, 'keep collision target');
+      fs.mkdirSync(path.join(tmp, 'dist'));
+      fs.writeFileSync(path.join(tmp, 'dist', 'infra'), 'regular file');
+      fs.writeFileSync(path.join(tmp, 'dist', 'edge'), 'regular file');
+      const target = outDir === 'ABSOLUTE' ? path.join(tmp, 'abs-out') : outDir;
+      const result = runWritableDoctor(tmp, { reportPath: null, outDir: target });
+      assert.strictEqual(result.exitCode, 0);
+      const resolved = path.isAbsolute(target) ? target : path.join(tmp, target);
       for (const leaf of ['edge', 'infra']) {
-        const dir = path.join(tmp, 'dist', leaf);
-        fs.mkdirSync(dir, { recursive: true });
-        const probe = path.join(dir, '.doctor-write-probe-collision');
-        if (kind === 'symlink') fs.symlinkSync(target, probe);
-        else fs.writeFileSync(probe, 'keep collision target');
+        const check = result.report.checks.find((c: any) => c.name === `dist_${leaf}_writable`);
+        assert.strictEqual(check?.status, 'pass');
+        assert.ok(check.detail.includes(path.join(resolved, leaf)));
+        assert.deepStrictEqual(fs.readdirSync(path.join(resolved, leaf)), []);
       }
-      crypto.randomUUID = () => 'collision';
-      const result = runWritableDoctor(tmp);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+}
+
+for (const mode of OUTPUT_MODES) {
+  const base = mode.outDir || 'dist';
+  const opts = mode.outDir ? { outDir: mode.outDir } : {};
+
+  for (const kind of ['file', 'symlink']) {
+    test(`runDoctor (${mode.label}): exclusive probe collision preserves existing ${kind} and fails closed`, () => {
+      const tmp = mktmp();
+      const originalUuid = crypto.randomUUID;
+      try {
+        const target = path.join(tmp, 'existing-output.txt');
+        fs.writeFileSync(target, 'keep collision target');
+        for (const leaf of ['edge', 'infra']) {
+          const dir = path.join(tmp, base, leaf);
+          fs.mkdirSync(dir, { recursive: true });
+          const probe = path.join(dir, '.doctor-write-probe-collision');
+          if (kind === 'symlink') fs.symlinkSync(target, probe);
+          else fs.writeFileSync(probe, 'keep collision target');
+        }
+        crypto.randomUUID = () => 'collision';
+        const result = runWritableDoctor(tmp, opts);
+        assert.strictEqual(result.exitCode, 1);
+        for (const leaf of ['edge', 'infra']) {
+          assert.strictEqual(
+            result.report.checks.find((c: any) => c.name === `dist_${leaf}_writable`)?.status,
+            expectedOutputStatus(leaf, mode.outDir)
+          );
+          const dir = path.join(tmp, base, leaf);
+          const probe = path.join(dir, '.doctor-write-probe-collision');
+          assert.strictEqual(fs.readFileSync(probe, 'utf8'), 'keep collision target');
+          assert.strictEqual(fs.lstatSync(probe).isSymbolicLink(), kind === 'symlink');
+          assert.deepStrictEqual(fs.readdirSync(dir), ['.doctor-write-probe-collision']);
+        }
+        assert.strictEqual(fs.readFileSync(target, 'utf8'), 'keep collision target');
+      } finally {
+        crypto.randomUUID = originalUuid;
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    });
+  }
+
+  test(`runDoctor (${mode.label}): probe cleanup failures are reported on both rows`, () => {
+    const tmp = mktmp();
+    const originalUnlink = fs.unlinkSync;
+    try {
+      fs.unlinkSync = (file: string) => {
+        if (path.basename(file).startsWith('.doctor-write-probe-')) throw new Error('simulated probe cleanup denial');
+        return originalUnlink(file);
+      };
+      const result = runWritableDoctor(tmp, opts);
       assert.strictEqual(result.exitCode, 1);
       for (const leaf of ['edge', 'infra']) {
-        assert.strictEqual(result.report.checks.find((c: any) => c.name === `dist_${leaf}_writable`)?.status, 'fail');
-        const dir = path.join(tmp, 'dist', leaf);
-        const probe = path.join(dir, '.doctor-write-probe-collision');
-        assert.strictEqual(fs.readFileSync(probe, 'utf8'), 'keep collision target');
-        assert.strictEqual(fs.lstatSync(probe).isSymbolicLink(), kind === 'symlink');
-        assert.deepStrictEqual(fs.readdirSync(dir), ['.doctor-write-probe-collision']);
+        const check = result.report.checks.find((c: any) => c.name === `dist_${leaf}_writable`);
+        assert.strictEqual(check?.status, expectedOutputStatus(leaf, mode.outDir));
+        assert.ok(check.detail.includes('simulated probe cleanup denial'));
+        const files = fs.readdirSync(path.join(tmp, base, leaf));
+        assert.strictEqual(files.length, 1);
+        assert.ok(files[0].startsWith('.doctor-write-probe-'));
       }
-      assert.strictEqual(fs.readFileSync(target, 'utf8'), 'keep collision target');
     } finally {
-      crypto.randomUUID = originalUuid;
+      fs.unlinkSync = originalUnlink;
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test(`runDoctor (${mode.label}): probe write failures are reported on both rows and clean up owned files`, () => {
+    const tmp = mktmp();
+    const originalWrite = fs.writeFileSync;
+    try {
+      fs.writeFileSync = (file: unknown, ...args: unknown[]) => {
+        if (typeof file === 'number') throw new Error('simulated probe write denial');
+        return originalWrite(file, ...args);
+      };
+      const result = runWritableDoctor(tmp, opts);
+      assert.strictEqual(result.exitCode, 1);
+      for (const leaf of ['edge', 'infra']) {
+        const check = result.report.checks.find((c: any) => c.name === `dist_${leaf}_writable`);
+        assert.strictEqual(check?.status, expectedOutputStatus(leaf, mode.outDir));
+        assert.ok(check.detail.includes('simulated probe write denial'));
+        assert.deepStrictEqual(fs.readdirSync(path.join(tmp, base, leaf)), []);
+      }
+    } finally {
+      fs.writeFileSync = originalWrite;
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 }
-
-test('runDoctor: probe cleanup failures fail both rows', () => {
-  const tmp = mktmp();
-  const originalUnlink = fs.unlinkSync;
-  try {
-    fs.unlinkSync = (file: string) => {
-      if (path.basename(file).startsWith('.doctor-write-probe-')) throw new Error('simulated probe cleanup denial');
-      return originalUnlink(file);
-    };
-    const result = runWritableDoctor(tmp);
-    assert.strictEqual(result.exitCode, 1);
-    for (const leaf of ['edge', 'infra']) {
-      const check = result.report.checks.find((c: any) => c.name === `dist_${leaf}_writable`);
-      assert.strictEqual(check?.status, 'fail');
-      assert.ok(check.detail.includes('simulated probe cleanup denial'));
-      const files = fs.readdirSync(path.join(tmp, 'dist', leaf));
-      assert.strictEqual(files.length, 1);
-      assert.ok(files[0].startsWith('.doctor-write-probe-'));
-    }
-  } finally {
-    fs.unlinkSync = originalUnlink;
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
-});
-
-test('runDoctor: probe write failures fail both rows and clean up owned files', () => {
-  const tmp = mktmp();
-  const originalWrite = fs.writeFileSync;
-  try {
-    fs.writeFileSync = (file: unknown, ...args: unknown[]) => {
-      if (typeof file === 'number') throw new Error('simulated probe write denial');
-      return originalWrite(file, ...args);
-    };
-    const result = runWritableDoctor(tmp);
-    assert.strictEqual(result.exitCode, 1);
-    for (const leaf of ['edge', 'infra']) {
-      const check = result.report.checks.find((c: any) => c.name === `dist_${leaf}_writable`);
-      assert.strictEqual(check?.status, 'fail');
-      assert.ok(check.detail.includes('simulated probe write denial'));
-      assert.deepStrictEqual(fs.readdirSync(path.join(tmp, 'dist', leaf)), []);
-    }
-  } finally {
-    fs.writeFileSync = originalWrite;
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
-});
 
 // ---- checkDependencies ---------------------------------------------------
 
