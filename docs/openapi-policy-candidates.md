@@ -172,6 +172,69 @@ vendor catalog, and public GitHub-reviewed advisories. The check time and input 
 running deployment or CDN attachment. Upgrading Next.js according to the vendor
 advisory is the permanent remedy.
 
+## 2.0.0 adopted scope and limits
+
+2.0.0 adopts exactly two Next.js advisory capabilities. Both are experimental and
+opt-in: neither runs unless you supply application inputs or call the command.
+
+1. The CVE-2025-29927 virtual patch. `openapi generate-policy` with
+   `--package-json`, `--package-lock` and `--deployment self-hosted` adds
+   `request.block.header_present: [x-middleware-subrequest]` for an affected version.
+2. `advisory check`, using the curated `nextjs-advisory-v2` catalog (6 IDs) and
+   public GitHub-reviewed npm advisories.
+
+The only supported input is a single npm application: one `package.json` and its
+npm lockfile v2/v3. That application must have a direct production `next`
+dependency resolved to a stable exact version from the public npm registry. Any
+other input ends as unknown or invalid input, never as a clean result.
+
+Status of each catalog ID for an affected version on a `self-hosted` origin:
+
+| ID | Advisory | Status | Edge control in 2.0.0 |
+| --- | --- | --- | --- |
+| CVE-2025-29927 (GHSA-f82v-jwr5-mffw) | Middleware authorization bypass | guard: `mitigation-generated` (`advisory check`: `mitigation-candidate-available`) | Header-presence block |
+| GHSA-p9j2-gv94-2wf4 | Hostname SSRF | `unknown` | None |
+| GHSA-4c39-4ccg-62r3 | Server Action body | `unknown` | None |
+| GHSA-2xp9-vwfh-vxw4 | AVIF optimization | `unknown` | None |
+| GHSA-68g3-v927-f742 | Server-fetch cache confusion | `upgrade-required` | None |
+| GHSA-6gpp-xcg3-4w24 | Turbopack middleware bypass | `upgrade-required` | None |
+| — | Browser DOM issues, supply chain, business authorization | Out of scope (no status reported) | None |
+| — | Origin direct access | Out of scope (recorded as omission `origin-direct-access`) | None |
+
+The table assumes a `self-hosted` origin. With `static-export`, every ID is
+`not-applicable`. With an `unknown` deployment, both generation and the check
+stop with `APPLICATION_ANALYSIS_UNKNOWN`. A version outside an ID's range is
+`not-affected-version` for that ID only. `advisory check` exits `2`
+(`action-required`) while any catalog entry is `unknown` or `upgrade-required`.
+
+Denominator rule. Do not state a prevention percentage for this feature.
+
+- The denominator is the six catalog IDs above, as checked 2026-10-26. It is
+  never "all recent Next.js vulnerabilities" or the live GitHub feed.
+- Count `mitigation-generated`, `unknown`, `upgrade-required`, `not-applicable`
+  and `not-affected-version` separately. `unknown` is never counted as safe or covered.
+- A generated candidate is not proof of CDN enforcement. Local tests of generated
+  handlers are not evidence against a real Next.js exploit or of behavior on real
+  AWS or Cloudflare deployments.
+- A check that has not run is reported as not run, never as 0% or 100%.
+
+Not in 2.0.0 (planned for 2.0.x or later):
+
+- a guard for the Server Action body limit (GHSA-4c39-4ccg-62r3);
+- input expansion (workspaces and other package managers);
+- adopting live-feed results into the catalog;
+- real-cloud evaluation;
+- compatibility, exception and rollback operations.
+
+Code references:
+
+- Guard decision: `src/openapi/application-dependencies.ts:138-148`.
+- Diagnostic statuses: `src/openapi/application-dependencies.ts:149-164`.
+- Candidate emission: `src/openapi/policy-candidate.ts:231-236`.
+- Edge enforcement: `templates/aws/viewer-request.js:618-623` and `templates/cloudflare/index.ts:1385-1390`.
+- `advisory check` command and exit codes: `src/bin/commands/openapi-inspect.ts:612-637`.
+- `advisory check` feed bounds and classification: `src/openapi/application-advisories.ts:118-172`.
+
 ## Determinism and metadata
 
 The YAML and JSON sidecar contain no timestamp or absolute path. Repeating the

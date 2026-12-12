@@ -154,6 +154,68 @@ GitHubの公開・審査済みnpm advisoryで照会します。結果はJSONで�
 列挙したvendor catalog、GitHub審査済みの公開advisoryに限られます。結果の時刻・入力digestは実際の稼働版や
 CDN適用状態の証拠ではありません。恒久対応はadvisoryに沿ったNext.jsの更新です。
 
+## 2.0.0で採用する範囲と限界
+
+2.0.0で採用するNext.js advisory機能は次の2つだけです。どちらもexperimental・
+opt-inで、application inputを渡すかcommandを実行しない限り動きません。
+
+1. CVE-2025-29927の仮想パッチ。`openapi generate-policy`に`--package-json`、
+   `--package-lock`、`--deployment self-hosted`を渡すと、影響を受ける版に
+   `request.block.header_present: [x-middleware-subrequest]`を追加します。
+2. `advisory check`。curated catalog `nextjs-advisory-v2`（6 ID）と、GitHubの
+   公開・審査済みnpm advisoryで照会します。
+
+対応する入力は単一のnpm applicationだけです。`package.json`1つとそのnpm
+lockfile v2/v3で、直接の本番用`next`依存が公開npm registryの安定版exact versionに
+解決されている必要があります。それ以外の入力は不明または不正入力となり、
+問題なしの結果にはなりません。
+
+`self-hosted` originで影響を受ける版に対する、catalog IDごとの状態:
+
+| ID | Advisory | 状態 | 2.0.0のedge control |
+| --- | --- | --- | --- |
+| CVE-2025-29927 (GHSA-f82v-jwr5-mffw) | Middleware認可回避 | guard: `mitigation-generated`（`advisory check`では`mitigation-candidate-available`） | header存在でblock |
+| GHSA-p9j2-gv94-2wf4 | Hostname SSRF | `unknown` | なし |
+| GHSA-4c39-4ccg-62r3 | Server Action body | `unknown` | なし |
+| GHSA-2xp9-vwfh-vxw4 | AVIF最適化 | `unknown` | なし |
+| GHSA-68g3-v927-f742 | Server-fetch cache混同 | `upgrade-required` | なし |
+| GHSA-6gpp-xcg3-4w24 | Turbopack middleware回避 | `upgrade-required` | なし |
+| — | Browser DOMの問題、supply chain、業務上の認可 | 対象外（状態を報告しない） | なし |
+| — | Originへの直接アクセス | 対象外（omission `origin-direct-access`として記録） | なし |
+
+この表は`self-hosted` originが前提です。`static-export`ではすべてのIDが
+`not-applicable`です。`unknown` deploymentでは生成も確認も
+`APPLICATION_ANALYSIS_UNKNOWN`で止まります。IDの範囲外の版は、そのIDに限り
+`not-affected-version`です。catalog entryに`unknown`か`upgrade-required`が残る間、
+`advisory check`は`2`（`action-required`）で終了します。
+
+分母ルール。この機能の防御率（%）は記載しません。
+
+- 分母は上記の6 catalog ID（2026-10-26確認）です。「最近のNext.js脆弱性すべて」や
+  live GitHub feedを分母にしません。
+- `mitigation-generated`、`unknown`、`upgrade-required`、`not-applicable`、
+  `not-affected-version`は別々に数えます。`unknown`を安全・対応済みに数えません。
+- 生成された候補はCDNで適用されている証拠ではありません。生成handlerのlocal testは、
+  実際のNext.js exploitに対する証拠にも、実際のAWS・Cloudflare環境での挙動の証拠にもなりません。
+- 実行していない確認は未実行と報告し、0%とも100%とも扱いません。
+
+2.0.0に含まないもの（2.0.x以降で予定）:
+
+- Server Action body上限のguard（GHSA-4c39-4ccg-62r3）
+- 入力の拡張（workspace、他のpackage manager）
+- live feedの結果をcatalogへ取り込むこと
+- 実cloudでの評価
+- 互換性・例外・rollbackの運用
+
+コード参照:
+
+- Guardの判定: `src/openapi/application-dependencies.ts:138-148`
+- 診断の状態: `src/openapi/application-dependencies.ts:149-164`
+- 候補の出力: `src/openapi/policy-candidate.ts:231-236`
+- Edgeでの適用: `templates/aws/viewer-request.js:618-623`、`templates/cloudflare/index.ts:1385-1390`
+- `advisory check`のcommandと終了コード: `src/bin/commands/openapi-inspect.ts:612-637`
+- `advisory check`のfeed上限と分類: `src/openapi/application-advisories.ts:118-172`
+
 ## 決定性とmetadata
 
 YAMLとJSON sidecarには時刻やabsolute pathを含めません。同じinput byteと同じoptionで
