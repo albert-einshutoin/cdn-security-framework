@@ -1,9 +1,8 @@
 name: Release to npm
 
+# Started only by .github/workflows/release-request.yml, so github-actions[bot]
+# initiates the run and the owner can approve the npm-release job.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:

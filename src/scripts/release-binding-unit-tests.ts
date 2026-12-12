@@ -26,7 +26,7 @@ function input(): Input {
       changedPaths: [...releasePaths],
     },
     approvalAuthor: 'albert-einshutoin', repository: 'albert-einshutoin/cdn-security-framework',
-    environment: { protection_rules: [{ type: 'required_reviewers', prevent_self_review: true, reviewers: [{}] }] },
+    environment: { can_admins_bypass: false, protection_rules: [{ type: 'required_reviewers', prevent_self_review: true, reviewers: [{}] }] },
     rcRun: { path: '.github/workflows/policy-lint.yml', event: 'push', head_branch: 'main', head_sha: 'e'.repeat(40),
       run_attempt: 1, status: 'completed', conclusion: 'success' },
     run: { path: '.github/workflows/policy-lint.yml', event: 'push', head_branch: 'main', head_sha: final.source,
@@ -51,6 +51,8 @@ const rejects: Array<[string, (value: Input) => void]> = [
   ['wrong final workflow', (v) => { v.run.path = '.github/workflows/other.yml'; }],
   ['unprotected environment', (v) => { v.environment.protection_rules = []; }],
   ['self-review permitted', (v) => { v.environment.protection_rules![0].prevent_self_review = false; }],
+  ['admin bypass enabled', (v) => { v.environment.can_admins_bypass = true; }],
+  ['admin bypass unreported', (v) => { delete v.environment.can_admins_bypass; }],
   ['tag mismatch', (v) => { v.tag = 'v2.0.1'; }],
   ['package version mismatch', (v) => { v.packageVersion = '2.0.1'; }],
   ['release checkout mismatch', (v) => { v.checkout = '0'.repeat(40); }],
@@ -113,6 +115,34 @@ for (const scope of ['contents', 'actions', 'issues']) {
   assert.equal(publishPermissions[scope], 'read', `release evidence requires ${scope}: read`);
 }
 assert.equal(publishPermissions['id-token'], 'write', 'npm provenance requires id-token: write');
+// Release runs start only through release-request.yml, so github-actions[bot] (not the owner) initiates them.
+const releaseTriggers = (releaseWorkflow as unknown as { on: Record<string, { inputs?: Record<string, { required?: boolean }> } | null> }).on;
+assert.deepEqual(Object.keys(releaseTriggers), ['workflow_dispatch'], 'release workflow must be dispatch-only (no tag push trigger)');
+assert.equal(releaseTriggers.workflow_dispatch?.inputs?.tag?.required, true, 'release dispatch requires a tag input');
+const requestSource = fs.readFileSync('.github/workflows/release-request.yml', 'utf8');
+const requestWorkflow = load(requestSource) as {
+  on: Record<string, { inputs?: Record<string, { required?: boolean }> } | null>;
+  permissions: Record<string, string>;
+  jobs: Record<string, { permissions?: unknown; steps: Array<{ name?: string; if?: string; run?: string; env?: Record<string, string> }> }>;
+};
+assert.deepEqual(Object.keys(requestWorkflow.on), ['workflow_dispatch'], 'release request must be dispatch-only');
+assert.equal(requestWorkflow.on.workflow_dispatch?.inputs?.tag?.required, true, 'release request requires a tag input');
+assert.deepEqual(requestWorkflow.permissions, { actions: 'write', contents: 'read' }, 'release request permissions must be exactly actions: write, contents: read');
+const requestJobs = Object.values(requestWorkflow.jobs);
+assert.equal(requestJobs.length, 1, 'release request must have one job');
+assert.equal(requestJobs[0].permissions, undefined, 'release request job must not widen permissions');
+const requestSteps = requestJobs[0].steps;
+const ownerGateAt = requestSteps.findIndex((step) => step.name === 'Require repository owner on main');
+const dispatchAt = requestSteps.findIndex((step) => step.name === 'Dispatch release-npm.yml with GITHUB_TOKEN');
+assert.ok(ownerGateAt === 0 && dispatchAt > ownerGateAt, 'owner gate must run before any other step');
+assert.match(requestSteps[ownerGateAt].if ?? '', /github\.actor != github\.repository_owner/, 'owner gate must reject a non-owner actor');
+assert.match(requestSteps[ownerGateAt].if ?? '', /github\.triggering_actor != github\.repository_owner/, 'owner gate must reject a non-owner re-run');
+assert.match(requestSteps[ownerGateAt].if ?? '', /github\.ref != 'refs\/heads\/main'/, 'owner gate must reject a non-main ref');
+assert.match(requestSteps[ownerGateAt].run ?? '', /exit 1/, 'owner gate must fail closed');
+assert.equal(requestSteps[dispatchAt].env?.GH_TOKEN, '${{ github.token }}', 'release request dispatches with GITHUB_TOKEN only');
+assert.match(requestSteps[dispatchAt].run ?? '', /gh workflow run release-npm\.yml --repo "\$\{GITHUB_REPOSITORY\}" --ref main -f "tag=\$\{RELEASE_TAG\}"/, 'release request must dispatch release-npm.yml on main with the validated tag');
+assert.ok(!requestSource.includes('secrets.'), 'release request must not use repository secrets');
+assert.ok(!requestSteps.some((step) => step.run?.includes('${{ inputs.tag }}')), 'release request tag input must not be interpolated into shell source');
 for (const command of ['npm view', 'npm publish', 'npm pack', 'npm install --no-save', 'npm audit signatures']) {
   const line = workflow.split('\n').find((entry) => !entry.trim().startsWith('#') && entry.includes(command));
   assert.ok(line?.includes('--registry=https://registry.npmjs.org/'), `release command has no pinned registry: ${command}`);

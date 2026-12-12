@@ -309,14 +309,15 @@ node node_modules/cdn-security-framework/scripts/policy-lint.js policy/security.
 * **dist/**: `.gitignore` で無視。consumerは `./node_modules/.bin/cdn-security build` で `dist/edge/` と `dist/infra/` を生成する。CI でドリフト検知する場合は CI 内で `npm run build` を実行しポリシーと比較する（`dist/` はコミットしない）。
 * **CI ワークフロー**:
   * `.github/workflows/policy-lint.yml`: PRの選択的検証と必須shadow比較、`main`・`release/**`・手動・日次の完全検証
-  * `.github/workflows/release-npm.yml`: タグ起点の npm 公開ワークフロー
+  * `.github/workflows/release-request.yml` / `release-npm.yml`: ownerが開始する npm 公開ワークフロー（[supply chain](docs/supply-chain.ja.md)参照）
   * [Release compatibility matrix](docs/release-matrix.ja.md): Node 20.17.0 / 22 / 24 の証拠と cross-version digest 比較
   * [Deterministic output audit](docs/determinism-audit.ja.md): contract/report/golden の反復検証と privacy 境界
-* **タグで公開する手順**:
+* **公開手順（owner が開始）**:
   1. `package.json` の version を更新（例: `1.0.1`）
   2. `main` へコミット/プッシュ
   3. `v1.0.1` タグを作成して push
-  4. GitHub Actions が公開前チェックを実行し、全て成功時のみ npm へ公開
+  4. そのタグを指定して `Request npm release` workflowを実行し、`release-npm.yml` を開始
+  5. 承認待ちの `npm-release` jobを承認すると、GitHub Actions が公開前チェックを実行し、全て成功時のみ npm へ公開
 * **npm 認証**:
   * 推奨: npm Trusted Publishing（OIDC, `npm publish --provenance`）
   * フォールバック: リポジトリシークレット `NPM_TOKEN` を設定してトークン公開

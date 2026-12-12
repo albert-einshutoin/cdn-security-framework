@@ -75,16 +75,16 @@ npm install cdn-security-framework@1.0.0 --save-exact
 
 1. 依存・振る舞い・workflow・文書の修正を終えてからRCを固定します。source/tree SHA、成功したmain pushのrun/attempt、候補tgz SHA-256、consumer lock SHA-256を記録し、取得した実byteを照合します。Actions ZIPのdigestは別の値です。
 2. その候補と同じ版のrepository内の[EN](https://github.com/albert-einshutoin/cdn-security-framework/blob/main/test/onboarding/novice-evaluation.md)/[JA](https://github.com/albert-einshutoin/cdn-security-framework/blob/main/test/onboarding/novice-evaluation.ja.md)シートを実際の評価者へ渡します。人間が実施するまで所要時間・Finding理解は未評価のままです。自動journeyの成功は別の証拠です。
-3. `npm-release` environmentにrequired reviewersと`prevent_self_review: true`を設定します。リリース起動者は自分のjobを承認できないため、公開前に承認可能な担当者を確認します。workflowには承認・environment・runの参照と承認済みartifact取得用の`contents: read`、`actions: read`、`issues: read`が必要です。`id-token: write`はprovenance用です。ローカル管理者権限による参照成功だけではworkflow tokenの権限を証明しません。
+3. `npm-release` environmentに、ownerをrequired reviewerとして設定し、`prevent_self_review: true`とし、admin bypassを無効（`can_admins_bypass: false`）にします。bypassが有効、または値が報告されない場合、verifierはfail closedで停止します。リリースを承認する人間はownerの1人だけで、二者レビューではありません。ownerは`.github/workflows/release-request.yml`からのみリリースを開始します。このworkflowはrepository ownerが`main`から実行した場合だけ受け付け、`main`上に既にあるtagを要求します。`GITHUB_TOKEN`で`release-npm.yml`をdispatchするため、runの起動者は`github-actions[bot]`となり、ownerが承認できます。ownerが`release-npm.yml`を直接起動したrunは、`prevent_self_review`により引き続きowner自身が承認できないため、cancelしてください。tagのpushではリリースは開始しません。`GITHUB_TOKEN`でdispatchされたrunをownerが承認できることはGitHubの文書にない挙動で、2026-12-12に使い捨てのテスト用repositoryで確認しました。GitHubがこの挙動を変えた場合、jobは承認待ちのまま止まり、リリースはfail closedになります。workflowには承認・environment・runの参照と承認済みartifact取得用の`contents: read`、`actions: read`、`issues: read`が必要です。`id-token: write`はprovenance用です。ローカル管理者権限による参照成功だけではworkflow tokenの権限を証明しません。
 4. 必要な評価とRC GOの後、#571でpackage/root-lockのversionとEN/JA Changelogだけを変更します。依存や振る舞いの変更には新RCと影響評価が必要です。最終main pushの成功runとtarballを評価済みRCに結び付けます。feature branchやPRのrunでmainの記録を代用しません。
 5. ownerが#890に実際のH01評価（`CSF_H01_ASSESSED_V1`）、#895に候補を特定した判断（`CSF_RELEASE_APPROVAL_V1`）を記録します。検証器はRCと最終候補のidentity、最終差分の評価、必須job、保護environment、正確な4ファイルのrelease差分を確認します。準備・空欄のフォーム・判断の下書きはGOではありません。
 6. 移行前のv1 Policyと[文書化した隔離1.4.0 rollback](./quickstart.ja.md)を利用可能にします。公開前の条件が未充足ならtagを作らず停止します。公開とregistry検証は、この準備とは別工程です。
 
-公開しないローカル確認は`npm run build:ts && node scripts/release-binding-unit-tests.js`です。合成入力による正常・拒否ケースの成功は、人間の承認や実際のenvironment設定を証明しません。`release-npm.yml`には実際のpublish stepがあるため、gateの試験だけを目的に起動しないでください。
+公開しないローカル確認は`npm run build:ts && node scripts/release-binding-unit-tests.js`です。合成入力による正常・拒否ケースの成功は、人間の承認や実際のenvironment設定を証明しません。`release-request.yml`と`release-npm.yml`は実際のpublish stepにつながるため、gateの試験だけを目的に起動しないでください。
 
 ### 承認後の公開
 
-リリース公開は `.github/workflows/release-npm.yml` で行われます。
+リリース公開は `.github/workflows/release-npm.yml` で行われます。ownerが `.github/workflows/release-request.yml` から開始し、承認待ちの `npm-release` jobをownerが承認します。
 
 1. `npm publish --provenance --access public` — ワークフローの OIDC アイデンティティで tarball を署名します
 2. publish 後のステップで、公開直後の tarball をレジストリから再取得し、`npm audit signatures` を走らせます。アテステーションの記録が抜けていた publish はここで失敗するため、問題は利用者ではなく CI 側で捕まります。

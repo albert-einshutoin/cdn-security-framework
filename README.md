@@ -316,14 +316,15 @@ With the example’s `--out-dir dist/aws`, runtime code is in `dist/aws/edge/` a
 * **dist/**: Ignored via `.gitignore`. Consumers run `./node_modules/.bin/cdn-security build` to generate `dist/edge/` and `dist/infra/`. For CI drift checks, run `npm run build` in CI and compare with policy (do not commit `dist/`).
 * **CI workflows**:
   * `.github/workflows/policy-lint.yml`: selective PR validation with required shadow comparison; exhaustive validation on `main`, `release/**`, manual, and daily runs
-  * `.github/workflows/release-npm.yml`: tag-driven publish workflow
+  * `.github/workflows/release-request.yml` / `release-npm.yml`: owner-requested publish workflow (see [supply chain](docs/supply-chain.md))
   * [Release compatibility matrix](docs/release-matrix.md): Node 20.17.0 / 22 / 24 evidence and cross-version digest comparison
   * [Deterministic output audit](docs/determinism-audit.md): repeated contract/report/golden checks and privacy boundary
-* **Release by tag**:
+* **Release (owner-requested)**:
   1. Bump `package.json` version (example: `1.0.1`)
   2. Commit and push to `main`
   3. Create and push tag `v1.0.1`
-  4. GitHub Actions runs release checks, then publishes to npm if all checks pass
+  4. Run the `Request npm release` workflow with that tag; it starts `release-npm.yml`
+  5. Approve the waiting `npm-release` job; GitHub Actions runs release checks, then publishes to npm if all checks pass
 * **npm auth for release**:
   * Preferred: npm Trusted Publishing (OIDC) with `npm publish --provenance`
   * Fallback: set repository secret `NPM_TOKEN` and workflow uses token publish

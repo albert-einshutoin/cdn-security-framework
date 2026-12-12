@@ -47,12 +47,13 @@ PR 作成前に、次のチェックがローカルで通ることを確認し�
 
 GitHub Actions でも、`main` への push/PR で同じゲートを実行します。
 
-リリースはタグで自動化しています:
+リリースはownerが開始します:
 
 1. `package.json` の version を更新
 2. リリースコミットを `main` にマージ
 3. `vX.Y.Z` タグを push
-4. `.github/workflows/release-npm.yml` が品質ゲートを実行し、成功時のみ npm 公開
+4. そのタグを指定して `.github/workflows/release-request.yml` を実行し、`.github/workflows/release-npm.yml` を開始
+5. 承認待ちの `npm-release` jobを承認すると、品質ゲートを実行し、成功時のみ npm 公開。[supply chain](docs/supply-chain.ja.md)を参照
 
 ---
 

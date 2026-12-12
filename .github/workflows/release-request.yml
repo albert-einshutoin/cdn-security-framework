@@ -1,0 +1,55 @@
+name: Request npm release
+
+# The owner starts a release here. This job dispatches release-npm.yml with
+# GITHUB_TOKEN, so github-actions[bot] initiates that run and the owner, as the
+# npm-release required reviewer, can approve it. prevent_self_review still stops
+# the owner from approving a release-npm.yml run they start directly.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag on main to publish or verify, for example v2.0.0'
+        required: true
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: release-request
+  cancel-in-progress: false
+
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require repository owner on main
+        if: github.actor != github.repository_owner || github.triggering_actor != github.repository_owner || github.ref != 'refs/heads/main'
+        run: |
+          echo "Only the repository owner may request a release, from main."
+          exit 1
+
+      - name: Validate release tag is on main
+        id: release_tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Release tag must be a v-prefixed version."
+            exit 1
+          fi
+          TAG_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/refs/tags/${RELEASE_TAG}" --jq .sha)"
+          STATUS="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${TAG_SHA}...main" --jq .status)"
+          if [ "${STATUS}" != "ahead" ] && [ "${STATUS}" != "identical" ]; then
+            echo "Release tag ${RELEASE_TAG} is not reachable from main."
+            exit 1
+          fi
+          printf 'tag=%s\n' "${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Dispatch release-npm.yml with GITHUB_TOKEN
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release_tag.outputs.tag }}
+        run: gh workflow run release-npm.yml --repo "${GITHUB_REPOSITORY}" --ref main -f "tag=${RELEASE_TAG}"
