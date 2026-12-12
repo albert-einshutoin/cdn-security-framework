@@ -14,8 +14,22 @@ product CIには組み込まれていません。modelの入力の意味（R、E
 上限）は [openapi-integration.ja.md](./openapi-integration.ja.md) の「内部の認証 × キャッシュ検証MVP（#1119）」
 にあります。
 
-このページは、出荷されたmodelが受け付ける入力と、各入力に対するmodelの結果を列挙します。
-これらの行に無いものはすべてmodelの外です。
+## Matrixの範囲
+
+matrixは代表的なprobeの一覧です。constructごとに小さなfixtureを1つ用意し、そのfixtureに対する
+modelの結果を載せています。modelが受け付ける入力のすべてではありません。
+
+- **受け付ける入力。** modelは検証を通る入力をすべて受け付けます。対象は、下の行にある
+  provider・phase・effect kind、policy schemaのauth gate type、[固定の上限](#固定の上限)の
+  cache key区分、MVPのresource上限です。受け付けた入力は、行の無い組み合わせも含めて同じ
+  規則で評価します。たとえばAWSの `viewer-request` gateに `cache.key.host: viewer` を
+  指定した入力は受け付けられ、どの行にも無い組み合わせですが
+  `VERIFIED VIEWER_AUTH_BEFORE_ANY_CACHE_PATH` を返します。
+- **載っていない入力。** 行の無い組み合わせの結果は、modelがその入力に返す結果です。この
+  ページはその結果を記載も固定もしません。
+- **拒否される入力。** 検証を通らない入力は `Error` で拒否します。`UNKNOWN` には変えません。
+- **モデル外。** `Out of model` の行はどの入力でも成り立ちます。modelはこれらの性質について
+  何も主張しません。
 
 ## Matrixの読み方
 
@@ -164,6 +178,13 @@ AWSの `origin-request` gateは `Supported` で、resident cache HITがgateを�
 
 ## このページを正確に保つ仕組み
 
-matrix marker間のすべての行は、`test/contract/auth-cache-supported-subset.test.ts`
-（`npm run test:vitest` で実行）が出荷されたmodelから再導出します。modelがそう振る舞わないのに
-ここで行が追加・削除・変更された場合や、英語版と日本語版のmatrixが異なる場合、testは失敗します。
+`test/contract/auth-cache-supported-subset.test.ts`（`npm run test:vitest` で実行）は、
+matrix marker間の行を出荷されたmodelから再導出します。次の場合に失敗します。
+
+- 行のConstruct・Status・Model resultのセルがmodelと異なる場合、または行が追加・欠落した場合
+- modelが受け付けるprovider・phase・effect kind、またはpolicy schemaが宣言するauth gate typeに
+  対応する行が無い場合
+- 英語版と日本語版のmatrixで、この3つのセルまたは行の順序が異なる場合
+
+testは備考の列と本文を検査しません。それらの正確さと、英語版と日本語版で意味が一致することは
+レビューで確認します。

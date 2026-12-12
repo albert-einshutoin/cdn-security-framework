@@ -1,10 +1,12 @@
-// Pins docs/auth-cache-supported-subset{,.ja}.md to what the internal auth/cache model actually does.
-// Every matrix row is derived by running the shipped model; nothing here reads the docs' claims as truth.
+// Pins the Construct / Status / Model result cells of docs/auth-cache-supported-subset{,.ja}.md to the internal
+// auth/cache model. Rows come from running the shipped model. Providers, phases and effects come from the model's
+// own MODEL_VOCABULARY and auth gate types from policy/schema.json, so a new value there needs a new table row.
+// The Notes column is not checked.
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import {
-  compareAuthCacheModels, projectAuthCache, verifyAuthCache, type ExecutionModel,
+  MODEL_VOCABULARY, compareAuthCacheModels, projectAuthCache, verifyAuthCache, type ExecutionModel,
 } from '../../src/contract/verification/auth-cache';
 import type { SecurityContractInputV1 } from '../../src/contract/security-ir';
 import type { CDNSecurityFrameworkPolicy } from '../../src/types/policy';
@@ -23,17 +25,17 @@ const HOST = 'admin.example.test';
 const OTHER_HOST = 'other.example.test';
 const BEFORE_CACHE: Record<Provider, Phase> = { aws: 'viewer-request', cloudflare: 'worker-before-cache' };
 const AFTER_CACHE: Record<Provider, Phase> = { aws: 'origin-request', cloudflare: 'worker-after-cache' };
-const PHASES: Record<Provider, Phase[]> = {
-  aws: ['viewer-request', 'origin-request', 'origin-response', 'viewer-response', 'unassociated', 'unknown', 'worker-before-cache'],
-  cloudflare: ['worker-before-cache', 'worker-after-cache', 'worker-response', 'unassociated', 'unknown', 'viewer-request'],
-};
-const AUTH_GATES: Record<string, NonNullable<NonNullable<CDNSecurityFrameworkPolicy['routes']>[number]['auth_gate']>> = {
+// Accepted phases plus one phase from the other provider, which the model must reject.
+const CROSS_PROVIDER_PHASE: Record<Provider, Phase> = { aws: 'worker-before-cache', cloudflare: 'viewer-request' };
+const PHASES = (provider: Provider): Phase[] => [...MODEL_VOCABULARY.phases[provider], CROSS_PROVIDER_PHASE[provider]];
+const SCHEMA_AUTH_GATE_TYPES: string[] = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../policy/schema.json'), 'utf8'))
+  .properties.routes.items.properties.auth_gate.properties.type.enum;
+const AUTH_GATE_FIXTURES: Record<string, NonNullable<NonNullable<CDNSecurityFrameworkPolicy['routes']>[number]['auth_gate']>> = {
   static_token: { type: 'static_token', header: 'x-edge-token', token_env: 'MVP_TOKEN' },
   basic_auth: { type: 'basic_auth', credentials_env: 'MVP_BASIC' },
   jwt: { type: 'jwt', algorithm: 'HS256', secret_env: 'MVP_JWT' },
   signed_url: { type: 'signed_url', secret_env: 'MVP_SIGNING' },
 };
-const EFFECTS = ['redirect', 'custom-error', 'bypass', 'skip', 'unknown'] as const;
 
 function baseModel(provider: Provider, phase: Phase = BEFORE_CACHE[provider]): ExecutionModel {
   return {
@@ -78,19 +80,18 @@ function providerRows(): MatrixRow[] {
   const legacy = scenario('aws', s => { (s.model as { version: number }).version = 1; });
   const other = scenario('aws', s => { (s.model as { provider: string }).provider = 'other'; });
   return [
-    probe('provider:aws', scenario('aws')),
-    probe('provider:cloudflare', scenario('cloudflare')),
+    ...MODEL_VOCABULARY.providers.map(provider => probe(`provider:${provider}`, scenario(provider))),
     probe('provider:other', other),
     probe('model:version-1', legacy),
   ];
 }
 function authGateRows(): MatrixRow[] {
-  return Object.entries(AUTH_GATES).flatMap(([kind, gate]) => (['aws', 'cloudflare'] as const).map(provider =>
-    probe(`auth-gate:${kind}:${provider}`, scenario(provider, s => { s.policy.routes![0].auth_gate = structuredClone(gate); }))));
+  return SCHEMA_AUTH_GATE_TYPES.flatMap(kind => MODEL_VOCABULARY.providers.map(provider =>
+    probe(`auth-gate:${kind}:${provider}`, scenario(provider, s => { s.policy.routes![0].auth_gate = structuredClone(AUTH_GATE_FIXTURES[kind]); }))));
 }
 function phaseRows(): MatrixRow[] {
-  return (['aws', 'cloudflare'] as const).flatMap(provider =>
-    PHASES[provider].map(phase => probe(`phase:${provider}:${phase}`, scenario(provider, undefined, phase))));
+  return MODEL_VOCABULARY.providers.flatMap(provider =>
+    PHASES(provider).map(phase => probe(`phase:${provider}:${phase}`, scenario(provider, undefined, phase))));
 }
 function cacheRows(): MatrixRow[] {
   const afterCache = (change: (s: Scenario) => void) => scenario('aws', change, AFTER_CACHE.aws);
@@ -111,7 +112,7 @@ function completenessRows(): MatrixRow[] {
     probe('model:associations-omitted', scenario('aws', s => { delete s.model.associations; })),
     probe('model:effects-omitted', scenario('aws', s => { delete s.model.effects; })),
     probe('model:origin-response-omitted', scenario('aws', s => { delete s.model.originResponds; s.model.cache = { enabled: false }; }, 'unassociated')),
-    ...EFFECTS.map(kind => probe(`effect:${kind}`, scenario('aws', s => { s.model.effects = [{ kind }]; }))),
+    ...MODEL_VOCABULARY.effects.map(kind => probe(`effect:${kind}`, scenario('aws', s => { s.model.effects = [{ kind }]; }))),
   ];
 }
 function inputDomainRows(): MatrixRow[] {
@@ -172,6 +173,10 @@ function docRows(relativePath: string): MatrixRow[] {
   });
 }
 const byId = (rows: MatrixRow[]) => Object.fromEntries(rows.map(r => [r.id, { status: r.status, result: r.result }]));
+
+test('every auth_gate type in policy/schema.json has a probe fixture', () => {
+  expect(Object.keys(AUTH_GATE_FIXTURES).sort()).toEqual([...SCHEMA_AUTH_GATE_TYPES].sort());
+});
 
 test('model probes have unique row ids', () => {
   const ids = modelRows().map(r => r.id);

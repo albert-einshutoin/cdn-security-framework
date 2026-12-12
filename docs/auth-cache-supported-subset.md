@@ -15,8 +15,25 @@ bundle at two commits. It is not wired into product CI. The model's input
 semantics (R, E, cache key, TTL, witness replay and bounds) are described in
 [Internal auth × cache verification MVP](./openapi-integration.md#internal-auth--cache-verification-mvp-1119).
 
-This page lists what the shipped model accepts and what it does with each input.
-Everything outside these rows is outside the model.
+## What the matrix covers
+
+The matrix lists representative probes: one small fixture per construct, with the
+model's result for that fixture. It is not the full set of inputs the model accepts.
+
+- **Accepted inputs.** The model accepts any input that passes its validation: the
+  providers, phases and effect kinds that have rows below, the auth gate types of
+  the policy schema, the cache key partitions under [Fixed limits](#fixed-limits),
+  and the resource bounds of the MVP. It evaluates every accepted input with the
+  same rules, including combinations that have no row. For example, an AWS
+  `viewer-request` gate with `cache.key.host: viewer` is accepted and returns
+  `VERIFIED VIEWER_AUTH_BEFORE_ANY_CACHE_PATH`, although no row shows that
+  combination.
+- **Inputs not listed.** For a combination without a row, the result is whatever
+  the model returns for it. This page does not state or pin that result.
+- **Rejected inputs.** Input that fails validation is rejected with an `Error`,
+  never turned into `UNKNOWN`.
+- **Out of model.** The `Out of model` rows hold for every input. The model never
+  claims anything about those properties.
 
 ## How to read the matrix
 
@@ -170,7 +187,15 @@ providers remain `VIOLATED`.
 
 ## Keeping this page accurate
 
-Every row between the matrix markers is re-derived from the shipped model by
-`test/contract/auth-cache-supported-subset.test.ts` (run by `npm run test:vitest`).
-The test fails if a row is added, removed or changed here without the model
-behaving that way, or if the English and Japanese matrices differ.
+`test/contract/auth-cache-supported-subset.test.ts` (run by `npm run test:vitest`)
+re-derives the rows between the matrix markers from the shipped model. It fails
+in these cases:
+
+- a row's Construct, Status or Model result cell differs from the model, or a
+  row is added or missing;
+- the model accepts a provider, phase or effect kind, or the policy schema
+  declares an auth gate type, that has no row;
+- the English and Japanese matrices differ in those three cells or in row order.
+
+The test does not check the Notes column or the prose. Keeping those accurate,
+and keeping English and Japanese in the same meaning, is left to review.
