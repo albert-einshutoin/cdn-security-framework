@@ -109,7 +109,7 @@ Curated boundaries, checked 2026-10-26 (stable versions only):
 
 Version matching does not prove the vulnerable feature is enabled. An explicit
 static export has no relevant Next.js server runtime; an unknown deployment
-stops generation and the live check (the check reports `not-declared` first when no direct production `next` is declared). A version outside a listed range is only
+stops generation and the live check (the check reports `not-declared` first when valid inputs declare `next` in no dependency table). A version outside a listed range is only
 `not-affected-version` for that entry. Catalog changes require vendor-source and
 boundary-test review; an updated, withdrawn, or contradictory advisory requires
 reassessment. A contradictory live version range fails the check.
@@ -188,15 +188,24 @@ npm lockfile v2/v3. That application must have a direct production `next`
 dependency resolved to a stable exact version from the public npm registry.
 Other inputs end as follows:
 
-- No direct production `next` declaration: the CVE-2025-29927 finding is
-  `not-declared`. Generation still writes a candidate, without the header block.
-  `advisory check` reports `status: not-declared` and exits `1`.
-- A manifest and lock whose root identity or declarations differ:
-  `APPLICATION_INPUT_INVALID`. Generation and the check stop.
-- Any other unsupported input, such as another lockfile version, a
-  development-only `next`, an alias, a local link, a private registry or a
-  prerelease: `unknown`. Generation stops with `APPLICATION_ANALYSIS_UNKNOWN`,
-  and the check exits `1`.
+- `APPLICATION_INPUT_INVALID`, which stops generation and the check:
+  - a file outside the workspace, not a regular file, larger than 8 MiB or not UTF-8;
+  - JSON that does not parse or is not an object;
+  - with a v2/v3 lock that has a root entry: a dependency table that is not an
+    object of strings, or a manifest whose `name`, `version` or dependency tables
+    differ from that root.
+- `not-declared`: the inputs are valid, the lock is v2/v3 with a root entry, and
+  `next` is in none of `dependencies`, `optionalDependencies` or `devDependencies`.
+  Generation still writes a candidate, without the header block. `advisory check`
+  reports `status: not-declared` and exits `1`.
+- `unknown`, which stops generation with `APPLICATION_ANALYSIS_UNKNOWN` for every
+  deployment and makes the check exit `1`:
+  - another lockfile version, or a lock without a root entry;
+  - `next` only in `devDependencies`;
+  - conflicting `next` declarations;
+  - a declaration or lock entry that does not resolve to a stable exact version
+    from the public npm registry, such as an alias, a local link, a private
+    registry or a prerelease.
 
 On a `self-hosted` origin, generation also writes a candidate when the version
 is outside the CVE-2025-29927 ranges. That candidate has no header block.
@@ -205,7 +214,7 @@ Status of each catalog ID for a version inside that ID's range on a `self-hosted
 
 | ID | Advisory | Status | Edge control in 2.0.0 |
 | --- | --- | --- | --- |
-| CVE-2025-29927 (GHSA-f82v-jwr5-mffw) | Middleware authorization bypass | guard: `mitigation-generated` (`advisory check`: `mitigation-candidate-available`) | Header-presence block |
+| CVE-2025-29927 (GHSA-f82v-jwr5-mffw) | Middleware authorization bypass | guard: `mitigation-generated` (`advisory check`: `mitigation-candidate-available` when the live feed is valid and lists this GHSA; otherwise exit `1`) | Header-presence block |
 | GHSA-p9j2-gv94-2wf4 | Hostname SSRF | `unknown` | None |
 | GHSA-4c39-4ccg-62r3 | Server Action body | `unknown` | None |
 | GHSA-2xp9-vwfh-vxw4 | AVIF optimization | `unknown` | None |
@@ -218,8 +227,9 @@ The range is checked first. For every deployment, a version outside an ID's
 range is `not-affected-version` for that ID only. Inside the range,
 `static-export` gives `not-applicable`. With an `unknown` deployment, generation
 stops with `APPLICATION_ANALYSIS_UNKNOWN`. `advisory check` stops with the same
-error and exits `1`, unless no direct production `next` is declared; then it
-reports `not-declared` first, also with exit `1`.
+error and exits `1`, unless the inputs are `not-declared` as defined above; then
+it reports `not-declared` first, also with exit `1`. A `next` only in
+`devDependencies` is `unknown`, not `not-declared`, so it gets the error.
 
 When `advisory check` completes, its status is `action-required` (exit `2`) if
 any catalog entry is `unknown` or `upgrade-required`, or if any live-feed

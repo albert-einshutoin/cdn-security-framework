@@ -100,7 +100,7 @@ curated境界（2026-10-26確認、安定版のみ）:
 | [Turbopack middleware bypass](https://github.com/vercel/next.js/security/advisories/GHSA-6gpp-xcg3-4w24) | `>=16.0.0 <16.2.11` | `upgrade-required` |
 
 版の一致は脆弱なfeatureの有効化を証明しません。明示したstatic exportには対象のNext.js
-server runtimeがなく、未知のdeploymentは生成とlive照会を停止します（直接の本番用`next`が未宣言なら、照会は先に`not-declared`を返します）。範囲外の版は
+server runtimeがなく、未知のdeploymentは生成とlive照会を停止します（有効な入力のどの依存表にも`next`がなければ、照会は先に`not-declared`を返します）。範囲外の版は
 その項目のみ`not-affected-version`です。catalog更新はvendor原典と境界テストのreviewを
 要し、更新・撤回・矛盾したadvisoryは再評価します。live feedの版境界矛盾はErrorです。
 
@@ -169,14 +169,22 @@ opt-inで、application inputを渡すかcommandを実行しない限り動き�
 lockfile v2/v3で、直接の本番用`next`依存が公開npm registryの安定版exact versionに
 解決されている必要があります。それ以外の入力は次のとおりです。
 
-- 直接の本番用`next`の宣言がない場合: CVE-2025-29927のfindingは
-  `not-declared`です。生成はheader blockなしの候補を書き出します。
-  `advisory check`は`status: not-declared`を報告し、`1`で終了します。
-- manifestとlockのroot identityまたは宣言が一致しない場合:
-  `APPLICATION_INPUT_INVALID`です。生成も確認も止まります。
-- それ以外の未対応の入力（別のlockfile version、開発専用の`next`、alias、
-  local link、private registry、prereleaseなど）: `unknown`です。生成は
-  `APPLICATION_ANALYSIS_UNKNOWN`で止まり、確認は`1`で終了します。
+- `APPLICATION_INPUT_INVALID`（生成も確認も止まります）:
+  - workspace外、通常fileでない、8 MiB超、UTF-8でないfile
+  - 解析できない、またはobjectでないJSON
+  - root entryのあるv2/v3 lockで、依存表が文字列のobjectでない場合、またはmanifestの
+    `name`、`version`、依存表がそのrootと一致しない場合
+- `not-declared`: 入力が有効で、lockがroot entryのあるv2/v3であり、`next`が
+  `dependencies`、`optionalDependencies`、`devDependencies`のどれにもない場合です。
+  生成はheader blockなしの候補を書き出します。`advisory check`は
+  `status: not-declared`を報告し、`1`で終了します。
+- `unknown`（どのdeploymentでも生成は`APPLICATION_ANALYSIS_UNKNOWN`で止まり、
+  確認は`1`で終了します）:
+  - 別のlockfile version、またはroot entryのないlock
+  - `devDependencies`だけにある`next`
+  - 矛盾する`next`の宣言
+  - 公開npm registryの安定版exact versionに解決されない宣言またはlock entry
+    （alias、local link、private registry、prereleaseなど）
 
 `self-hosted` originでも、版がCVE-2025-29927の範囲外なら生成は候補を書き出します。
 その候補にheader blockはありません。
@@ -185,7 +193,7 @@ lockfile v2/v3で、直接の本番用`next`依存が公開npm registryの安定
 
 | ID | Advisory | 状態 | 2.0.0のedge control |
 | --- | --- | --- | --- |
-| CVE-2025-29927 (GHSA-f82v-jwr5-mffw) | Middleware認可回避 | guard: `mitigation-generated`（`advisory check`では`mitigation-candidate-available`） | header存在でblock |
+| CVE-2025-29927 (GHSA-f82v-jwr5-mffw) | Middleware認可回避 | guard: `mitigation-generated`（`advisory check`では、live feedが有効でこのGHSAを含む場合に`mitigation-candidate-available`、それ以外は終了`1`） | header存在でblock |
 | GHSA-p9j2-gv94-2wf4 | Hostname SSRF | `unknown` | なし |
 | GHSA-4c39-4ccg-62r3 | Server Action body | `unknown` | なし |
 | GHSA-2xp9-vwfh-vxw4 | AVIF最適化 | `unknown` | なし |
@@ -197,8 +205,9 @@ lockfile v2/v3で、直接の本番用`next`依存が公開npm registryの安定
 範囲を最初に判定します。どのdeploymentでも、IDの範囲外の版はそのIDに限り
 `not-affected-version`です。範囲内では、`static-export`は`not-applicable`です。
 `unknown` deploymentでは、生成は`APPLICATION_ANALYSIS_UNKNOWN`で止まります。
-`advisory check`も同じエラーで止まり`1`で終了しますが、直接の本番用`next`が
-未宣言なら先に`not-declared`を報告し、これも`1`で終了します。
+`advisory check`も同じエラーで止まり`1`で終了しますが、入力が上記の
+`not-declared`に当たる場合は先に`not-declared`を報告し、これも`1`で終了します。
+`devDependencies`だけにある`next`は`not-declared`ではなく`unknown`なので、エラーになります。
 
 `advisory check`が完了したとき、catalog entryに`unknown`か`upgrade-required`がある
 場合、またはlive feedのfindingに`not-applicable`以外がある場合、状態は
