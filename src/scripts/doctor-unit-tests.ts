@@ -297,7 +297,7 @@ for (const leaf of ['edge', 'infra']) {
     });
   }
 
-  test(`runDoctor: unwritable default dist/${leaf} is ${expectedOutputStatus(leaf, undefined)} and names --out-dir`, () => {
+  test(`runDoctor: unwritable default dist/${leaf} is ${expectedOutputStatus(leaf, undefined)}${leaf === 'infra' ? ' and names --out-dir' : ''}`, () => {
     const tmp = mktmp();
     try {
       fs.mkdirSync(path.join(tmp, 'dist'));
