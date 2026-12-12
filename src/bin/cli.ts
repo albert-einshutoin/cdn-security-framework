@@ -58,6 +58,7 @@ type BuildOptions = {
 
 type DoctorOptions = {
   policy?: string | null;
+  outDir?: string;
   report?: string | false | null;
   strict?: boolean;
 };
@@ -3237,6 +3238,7 @@ program
   .command('doctor')
   .description('Run environment diagnostics and print pass/fail report (exit non-zero on failure)')
   .option('-p, --policy <path>', 'Policy file path to inspect', null)
+  .option('-o, --out-dir <dir>', 'Build output directory to check (same as build --out-dir; default dist)')
   .option('--report <path>', 'Write machine-readable JSON report to this path', 'doctor-report.json')
   .option('--no-report', 'Skip writing doctor-report.json')
   .option('--strict', 'Treat warn checks as failures for production CI gates')
@@ -3247,6 +3249,7 @@ program
       pkgRoot,
       policyPath: opts.policy,
       reportPath: opts.report === false ? null : opts.report,
+      outDir: opts.outDir,
       strict: opts.strict,
     });
     process.exit(result.exitCode);

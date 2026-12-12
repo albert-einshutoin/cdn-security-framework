@@ -164,7 +164,7 @@ interface MigratePolicyResult {
 
 ### `runDoctor(opts)`
 
-環境診断を実行します。`{ exitCode: number, report: {...} }` を返します。`strict: true` を渡すと `cdn-security doctor --strict` と同じく warn チェックも exit code `1` の失敗扱いにします。
+環境診断を実行します。`{ exitCode: number, report: {...} }` を返します。`strict: true` を渡すと `cdn-security doctor --strict` と同じく warn チェックも exit code `1` の失敗扱いにします。`outDir` を渡すと `cdn-security doctor --out-dir` と同じく `<outDir>/edge` と `<outDir>/infra`（`cwd` からの相対）を検査します。省略時は `dist` を検査し、`dist/infra` ディレクトリを作成できない、または書き込めない場合は warn になります（プローブ名の衝突や書き込み・削除の失敗は fail のままです）。
 
 ## エラー意味論
 

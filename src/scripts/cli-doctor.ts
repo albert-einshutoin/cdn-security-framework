@@ -12,13 +12,19 @@ assertSupportedNode(require.main === module);
  * without spawning a subprocess.
  *
  * Contract:
- *   input:  { cwd, pkgRoot, policyPath?, reportPath? }
+ *   input:  { cwd, pkgRoot, policyPath?, reportPath?, outDir? }
  *   output: { exitCode, report }
  *   report: { generatedAt, cdnSecurityVersion, checks: [{ name, status, detail }] }
  *
  *   status ∈ { pass, fail, warn, skip }
  *   exitCode = 0 when no check has status === 'fail', else 1. In strict mode,
  *   warn checks also produce exitCode 1.
+ *
+ *   Output checks probe `<outDir>/edge` and `<outDir>/infra`, matching
+ *   `build --out-dir` (default `dist`). Without an explicit outDir, a default
+ *   `dist/infra` that cannot be created or written is a warn: pipelines that
+ *   build to another directory never write there. An explicit outDir fails
+ *   closed, and probe-file errors (collision, write, cleanup) always fail.
  */
 
 const fs = require('fs');
@@ -35,6 +41,7 @@ const CHECK_ENV_VARS = 'env_vars_referenced_by_policy';
 const CHECK_DIST_WRITABLE = 'dist_edge_writable';
 const CHECK_DIST_INFRA_WRITABLE = 'dist_infra_writable';
 const CHECK_DEPENDENCIES = 'npm_dependencies';
+const DEFAULT_OUT_DIR = 'dist';
 
 const MIN_NODE_VERSION = '20.17.0';
 const MIN_NODE_MAJOR = Number(MIN_NODE_VERSION.split('.')[0]);
@@ -51,6 +58,7 @@ type DoctorOptions = {
   pkgRoot?: string;
   policyPath?: string;
   reportPath?: string;
+  outDir?: string;
   envProvider?: EnvProvider;
   spawnSync?: SpawnSyncImpl;
   log?: boolean;
@@ -211,17 +219,46 @@ function checkEnvVars(policyDoc: any, envProvider: EnvProvider): CheckRow {
   );
 }
 
-function checkDistWritable(cwd: string): CheckRow {
-  return checkOutputWritable(cwd, 'edge', CHECK_DIST_WRITABLE);
+type OutputTarget = { dir: string; label: string; explicit: boolean };
+
+function resolveOutputTarget(cwd: string, outDir?: string): OutputTarget {
+  if (!outDir) {
+    return { dir: path.join(cwd, DEFAULT_OUT_DIR), label: DEFAULT_OUT_DIR, explicit: false };
+  }
+  const dir = path.isAbsolute(outDir) ? outDir : path.join(cwd, outDir);
+  return { dir, label: outDir.replace(/[\\/]+$/, ''), explicit: true };
 }
 
-function checkOutputWritable(cwd: string, leaf: 'edge' | 'infra', name: string): CheckRow {
-  const dir = path.join(cwd, 'dist', leaf);
+function checkDistWritable(cwd: string, outDir?: string): CheckRow {
+  return checkOutputWritable(resolveOutputTarget(cwd, outDir), 'edge', CHECK_DIST_WRITABLE);
+}
+
+type ProbeOutcome = { ok: true } | { ok: false; probeError: boolean; error: unknown };
+
+function errorCode(e: unknown): string | undefined {
+  return e && typeof e === 'object' && 'code' in e ? String((e as { code: unknown }).code) : undefined;
+}
+
+/**
+ * Create the directory, then exclusively create, write and remove a unique probe.
+ * `probeError` is true when the directory was usable but the probe itself went
+ * wrong (name collision, write, close or cleanup); those always fail closed.
+ */
+function probeDirectory(dir: string): ProbeOutcome {
   try {
     fs.mkdirSync(dir, { recursive: true });
-    const probe = path.join(dir, `.doctor-write-probe-${crypto.randomUUID()}`);
+  } catch (e: unknown) {
+    return { ok: false, probeError: false, error: e };
+  }
+  const probe = path.join(dir, `.doctor-write-probe-${crypto.randomUUID()}`);
+  let fd: number;
+  try {
     // Exclusive creation prevents overwriting an existing file or following a probe symlink.
-    const fd = fs.openSync(probe, 'wx');
+    fd = fs.openSync(probe, 'wx');
+  } catch (e: unknown) {
+    return { ok: false, probeError: errorCode(e) === 'EEXIST', error: e };
+  }
+  try {
     try {
       fs.writeFileSync(fd, 'ok', 'utf8');
     } finally {
@@ -231,13 +268,36 @@ function checkOutputWritable(cwd: string, leaf: 'edge' | 'infra', name: string):
         fs.unlinkSync(probe);
       }
     }
-    return pass(name, `dist/${leaf}/ is writable (${dir}).`);
   } catch (e: unknown) {
+    return { ok: false, probeError: true, error: e };
+  }
+  return { ok: true };
+}
+
+function checkOutputWritable(target: OutputTarget, leaf: 'edge' | 'infra', name: string): CheckRow {
+  const dir = path.join(target.dir, leaf);
+  const shown = `${target.label}/${leaf}/`;
+  const outcome = probeDirectory(dir);
+  if (outcome.ok) {
+    return pass(name, `${shown} is writable (${dir}).`);
+  }
+  const reason = errorMessage(outcome.error);
+  if (outcome.probeError) {
     return fail(
       name,
-      `Cannot write to dist/${leaf}/: ${errorMessage(e)}. Check filesystem permissions — build will fail.`
+      `Write probe in ${shown} failed: ${reason}. doctor cannot confirm the directory is safely writable.`
     );
   }
+  if (leaf === 'infra' && !target.explicit) {
+    return warn(
+      name,
+      `Cannot write to ${shown}: ${reason}. A build to the default output directory will fail; if you build with \`--out-dir <dir>\`, pass the same \`--out-dir\` to doctor to check that directory instead.`
+    );
+  }
+  return fail(
+    name,
+    `Cannot write to ${shown}: ${reason}. Check filesystem permissions — build will fail.`
+  );
 }
 
 function checkDependencies(cwd: string, spawnSyncImpl: SpawnSyncImpl | null): CheckRow {
@@ -304,8 +364,9 @@ function runDoctor(opts?: DoctorOptions) {
 
   checks.push(checkSchemaVersion(policyDoc));
   checks.push(checkEnvVars(policyDoc, envProvider));
-  checks.push(checkDistWritable(cwd));
-  checks.push(checkOutputWritable(cwd, 'infra', CHECK_DIST_INFRA_WRITABLE));
+  const outputTarget = resolveOutputTarget(cwd, opts && opts.outDir);
+  checks.push(checkOutputWritable(outputTarget, 'edge', CHECK_DIST_WRITABLE));
+  checks.push(checkOutputWritable(outputTarget, 'infra', CHECK_DIST_INFRA_WRITABLE));
   checks.push(checkDependencies(cwd, spawnSyncImpl));
 
   const strict = Boolean(opts && opts.strict);
