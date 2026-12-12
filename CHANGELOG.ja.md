@@ -53,6 +53,7 @@
 - 生成edge handler、GraphQL走査、path処理、compiler起動の処理量を削減。[#1106](https://github.com/albert-einshutoin/cdn-security-framework/pull/1106) [#1107](https://github.com/albert-einshutoin/cdn-security-framework/pull/1107) [#1108](https://github.com/albert-einshutoin/cdn-security-framework/pull/1108) [#1109](https://github.com/albert-einshutoin/cdn-security-framework/pull/1109) [#1110](https://github.com/albert-einshutoin/cdn-security-framework/pull/1110) [#1111](https://github.com/albert-einshutoin/cdn-security-framework/pull/1111)
 - CIはjob間で単一のpacked artifactを検証してrelease承認をそれに結び付け、native Cloudflare HTTP/JWKSと生成artifact HTTPの回帰をgateします。[#1039](https://github.com/albert-einshutoin/cdn-security-framework/pull/1039) [#1049](https://github.com/albert-einshutoin/cdn-security-framework/pull/1049) [#1112](https://github.com/albert-einshutoin/cdn-security-framework/pull/1112) [#1124](https://github.com/albert-einshutoin/cdn-security-framework/pull/1124)
 - policy例付きのEN/JA security-controls文書。[#1155](https://github.com/albert-einshutoin/cdn-security-framework/pull/1155)
+- EN/JAのOpenAPI policy候補文書に2.0.0のNext.js advisory範囲を記載。CVE-2025-29927のguardと`advisory check`はexperimental・opt-inで、入力はnpmの単一applicationのみ、`nextjs-advisory-v2`の6 IDをguard / `unknown` / `upgrade-required` / 対象外として報告し、防御率（%）は記載しません。[#1183](https://github.com/albert-einshutoin/cdn-security-framework/pull/1183)
 
 ### Security
 
