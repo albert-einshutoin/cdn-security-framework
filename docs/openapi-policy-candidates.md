@@ -8,7 +8,7 @@ and a deterministic metadata sidecar. It never reads, merges, or overwrites
 
 | OpenAPI / recommendation | Policy candidate | Rule |
 | --- | --- | --- |
-| Union of operation methods | `request.allow_methods` | Applied globally. Route-specific method restrictions are reported as omitted because the current route matcher cannot express exact OpenAPI paths. |
+| Union of operation methods | `request.allow_methods` | Applied globally only when the OpenAPI routes capability is `complete` and no application inputs are supplied; otherwise reported as omitted. Route-specific method restrictions are reported as omitted because the current route matcher cannot express exact OpenAPI paths. |
 | Headers required by every operation | `request.block.header_missing` | The intersection is added to the selected profile baseline. Route-specific required headers are reported as omitted. |
 | Finite query and URI limit recommendations | Metadata `omittedRecommendations` | OpenAPI does not forbid undeclared query parameters, so the selected profile limits are retained instead of treating the declared parameters as a closed upper bound. |
 | Route-specific methods or headers | Metadata `omittedRecommendations` | A policy path prefix also matches descendants, so it is broader than an exact OpenAPI path. |
@@ -109,7 +109,7 @@ Curated boundaries, checked 2026-10-26 (stable versions only):
 
 Version matching does not prove the vulnerable feature is enabled. An explicit
 static export has no relevant Next.js server runtime; an unknown deployment
-stops generation and the live check. A version outside a listed range is only
+stops generation and the live check (the check reports `not-declared` first when valid inputs declare `next` in none of `dependencies`, `optionalDependencies` or `devDependencies`). A version outside a listed range is only
 `not-affected-version` for that entry. Catalog changes require vendor-source and
 boundary-test review; an updated, withdrawn, or contradictory advisory requires
 reassessment. A contradictory live version range fails the check.
@@ -166,11 +166,107 @@ has not yet ingested a vendor advisory.
 The GitHub API endpoint is fixed. The check is bounded to 100 entries, 4 MiB,
 and 10 seconds; a next page, unavailable or invalid response, or unknown version
 or deployment never produces a clean result. Exit `0` means no actionable result
-within this scope, `2` means action is needed, and `1` means the check is unknown
-or input is invalid. Coverage is limited to direct production `next`, the listed
+within this scope, `2` means action is needed, and `1` means the check is unknown,
+input is invalid, or `next` is in none of `dependencies`, `optionalDependencies` or `devDependencies` (`not-declared`, defined below). Coverage is limited to direct production `next`, the listed
 vendor catalog, and public GitHub-reviewed advisories. The check time and input digests do not attest the
 running deployment or CDN attachment. Upgrading Next.js according to the vendor
 advisory is the permanent remedy.
+
+## 2.0.0 adopted scope and limits
+
+2.0.0 adopts exactly two Next.js advisory capabilities. Both are experimental and
+opt-in: neither runs unless you supply application inputs or call the command.
+
+1. The CVE-2025-29927 virtual patch. `openapi generate-policy` with
+   `--package-json`, `--package-lock` and `--deployment self-hosted` adds
+   `request.block.header_present: [x-middleware-subrequest]` for an affected version.
+2. `advisory check`, using the curated `nextjs-advisory-v2` catalog (6 IDs) and
+   public GitHub-reviewed npm advisories.
+
+The only supported input is a single npm application: one `package.json` and its
+npm lockfile v2/v3. That application must have a direct production `next`
+dependency resolved to a stable exact version from the public npm registry.
+Other inputs end as follows:
+
+- `APPLICATION_INPUT_INVALID`, which stops generation and the check:
+  - a file outside the workspace, not a regular file, larger than 8 MiB or not UTF-8;
+  - JSON that does not parse or is not an object;
+  - with a v2/v3 lock that has a root entry: a `dependencies`, `optionalDependencies` or `devDependencies` table
+    that is not an object of strings, or a manifest whose `name`, `version` or
+    one of those tables differs from that root.
+    `peerDependencies` is not read.
+- `not-declared`: the inputs are valid, the lock is v2/v3 with a root entry, and
+  `next` is in none of `dependencies`, `optionalDependencies` or `devDependencies`.
+  With a known deployment (`self-hosted` or `static-export`), generation still
+  writes a candidate, without the header block; with an `unknown` deployment it
+  stops with `APPLICATION_ANALYSIS_UNKNOWN`. `advisory check` reports
+  `status: not-declared` and exits `1` for every deployment.
+- `unknown`, which stops generation with `APPLICATION_ANALYSIS_UNKNOWN` for every
+  deployment and makes the check exit `1`:
+  - another lockfile version, or a lock without a root entry;
+  - `next` only in `devDependencies`;
+  - conflicting `next` declarations;
+  - a declaration or lock entry that does not resolve to a stable exact version
+    from the public npm registry, such as an alias, a local link, a private
+    registry or a prerelease.
+
+On a `self-hosted` origin, generation also writes a candidate when the version
+is outside the CVE-2025-29927 ranges. That candidate has no header block.
+
+Status of each catalog ID for a version inside that ID's range on a `self-hosted` origin:
+
+| ID | Advisory | Status | Edge control in 2.0.0 |
+| --- | --- | --- | --- |
+| CVE-2025-29927 (GHSA-f82v-jwr5-mffw) | Middleware authorization bypass | guard: `mitigation-generated` (`advisory check`: `mitigation-candidate-available` when the live feed is valid and lists this GHSA; otherwise exit `1`) | Header-presence block |
+| GHSA-p9j2-gv94-2wf4 | Hostname SSRF | `unknown` | None |
+| GHSA-4c39-4ccg-62r3 | Server Action body | `unknown` | None |
+| GHSA-2xp9-vwfh-vxw4 | AVIF optimization | `unknown` | None |
+| GHSA-68g3-v927-f742 | Server-fetch cache confusion | `upgrade-required` | None |
+| GHSA-6gpp-xcg3-4w24 | Turbopack middleware bypass | `upgrade-required` | None |
+| — | Browser DOM issues, supply chain, business authorization | Out of scope: no catalog status. `advisory check` can still list a live GitHub advisory outside the catalog as `unassessed`. | None |
+| — | Origin direct access | Out of scope (recorded as omission `origin-direct-access`) | None |
+
+The range is checked first. For every deployment, a version outside an ID's
+range is `not-affected-version` for that ID only. Inside the range,
+`static-export` gives `not-applicable`. With an `unknown` deployment, generation
+stops with `APPLICATION_ANALYSIS_UNKNOWN`. `advisory check` stops with the same
+error and exits `1`, unless the inputs are `not-declared` as defined above; then
+it reports `not-declared` first, also with exit `1`. A `next` only in
+`devDependencies` is `unknown`, not `not-declared`, so it gets the error.
+
+When `advisory check` completes, its status is `action-required` (exit `2`) if
+any catalog entry is `unknown` or `upgrade-required`, or if any live-feed
+finding is not `not-applicable`. Feed errors exit `1` instead. These include an
+unavailable, oversized, invalid or paginated response, and a feed that lacks
+GHSA-f82v-jwr5-mffw when the guard applies.
+
+Denominator rule. Do not state a prevention percentage for this feature.
+
+- The denominator is the six catalog IDs above, as checked 2026-10-26. It is
+  never "all recent Next.js vulnerabilities" or the live GitHub feed.
+- Count `mitigation-generated`, `unknown`, `upgrade-required`, `not-applicable`
+  and `not-affected-version` separately. `unknown` is never counted as safe or covered.
+- A generated candidate is not proof of CDN enforcement. Local tests of generated
+  handlers are not evidence against a real Next.js exploit or of behavior on real
+  AWS or Cloudflare deployments.
+- A check that has not run is reported as not run, never as 0% or 100%.
+
+Not in 2.0.0 (planned for 2.0.x or later):
+
+- a guard for the Server Action body limit (GHSA-4c39-4ccg-62r3);
+- input expansion (workspaces and other package managers);
+- adopting live-feed results into the catalog;
+- real-cloud evaluation;
+- compatibility, exception and rollback operations.
+
+Code references:
+
+- Guard decision: `src/openapi/application-dependencies.ts:138-148`.
+- Diagnostic statuses: `src/openapi/application-dependencies.ts:149-164`.
+- Candidate emission: `src/openapi/policy-candidate.ts:231-236`.
+- Edge enforcement: `templates/aws/viewer-request.js:618-623` and `templates/cloudflare/index.ts:1385-1390`.
+- `advisory check` command and exit codes: `src/bin/commands/openapi-inspect.ts:612-637`.
+- `advisory check` feed bounds and classification: `src/openapi/application-advisories.ts:53-82` and `src/openapi/application-advisories.ts:114-172`.
 
 ## Determinism and metadata
 
