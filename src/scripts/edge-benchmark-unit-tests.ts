@@ -309,6 +309,25 @@ function localBudgetTests() {
   assert.deepEqual([aggregate.wallMs.p50, aggregate.n], [1.2, 3000], 'One disturbed run must not decide the check');
   assert.equal(evaluateBudget(budget, aggregateRuns([run(1), run(9), run(1.2)])).status, 'PASS');
   assert.equal(evaluateBudget(budget, aggregateRuns([run(1), run(9), run(9)])).status, 'FAIL');
+  // A forged or truncated budget must be an Error, never a PASS (#1187 review P2-1).
+  const pair = (bare: number, generated: number): RunResult => ({ environment, identity: {}, load, series: [
+    { ...run(bare).series[0], series: 'basic/bare', variant: 'bare', config: 'bare' }, { ...run(generated).series[0] }] });
+  const pairBudget = deriveBudget([pair(1, 1), pair(1, 1.1), pair(1, 1.2)]);
+  assert.equal(evaluateBudget(pairBudget, pair(1, 5)).status, 'FAIL');
+  const duplicated = { ...pairBudget, series: [pairBudget.series[0], { ...pairBudget.series[0] }] };
+  assert.throws(() => evaluateBudget(duplicated, pair(1, 5)), /Duplicate budget series basic\/bare/);
+  const { node: _dropped, ...withoutNode } = pairBudget.environment;
+  assert.throws(() => evaluateBudget({ ...pairBudget, environment: withoutNode as typeof environment }, { ...pair(1, 1), environment: { ...environment, node: 'v1' } }),
+    /Budget environment.node is missing/);
+  assert.throws(() => evaluateBudget(pairBudget, { ...pair(1, 1), series: [pair(1, 1).series[0], pair(1, 1).series[0]] }), /Duplicate measured series basic\/bare/);
+  assert.throws(() => evaluateBudget({ ...pairBudget, series: [pairBudget.series[1]] }, pair(1, 1)), /No budget for measured series basic\/bare/);
+  // The displayed limit is the compared limit; a stored limit that disagrees with its own inputs is rejected (#1187 review P3-1).
+  const edge = deriveBudget([run(2.0001), run(2.1), run(2.3)]), limit = edge.series[0].quantiles.p50;
+  assert.deepEqual([limit.medianMs, limit.relativeTolerance, limit.budgetMs], [2.1, 0.2856, 2.6998]);
+  assert.equal(evaluateBudget(edge, run(2.6998)).status, 'PASS', 'Observed equal to the displayed limit must pass');
+  assert.match(evaluateBudget(edge, run(2.6999)).failed[0], /^basic\/generated p50 2\.700 > 2\.6998 ms$/);
+  const edited = { ...edge, series: [{ ...edge.series[0], quantiles: { ...edge.series[0].quantiles, p50: { ...limit, budgetMs: 9 } } }] };
+  assert.throws(() => evaluateBudget(edited, run(1)), /basic\/generated p50 budgetMs 9 disagrees with 2\.6998/);
   console.log('OK: local budget deny oracle rejects skipped validation, budgets derive from repeated runs, and other machines are INCONCLUSIVE');
 }
 void main().then(localBudgetTests).catch(error => { console.error(error); process.exitCode = 1; });

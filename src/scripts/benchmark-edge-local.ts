@@ -19,7 +19,7 @@ import { once } from 'node:events';
 import { performance } from 'node:perf_hooks';
 import { benchmarkCases, type BenchmarkCase } from './edge-benchmark-fixture';
 import { prepareBenchmark, workerdConfig } from './benchmark-edge-k6';
-import { checkBudget, sha, summarize } from './edge-benchmark-cpu';
+import { sha, summarize } from './edge-benchmark-cpu';
 
 const root = path.resolve(__dirname, '..');
 export const defaultBudgetFile = path.join(root, 'benchmarks/edge/local-budget.json');
@@ -27,14 +27,15 @@ export const defaultBudgetFile = path.join(root, 'benchmarks/edge/local-budget.j
 export const load = { samples: 1000, warmup: 200, concurrency: 1 } as const;
 /** A check compares the per-series median of this many fresh runs, so one disturbed run cannot fail it alone. */
 export const checkRuns = 3;
-/** relTol = clamp(multiplier × cross-run (max−min)/median, min, max); absTol covers timer and loopback jitter below 1 ms. */
+/** relTol = max(multiplier × cross-run (max−min)/median, minRelative); absoluteMs covers timer and loopback jitter below 1 ms. */
 export const margin = { multiplier: 2, minRelative: 0.10, absoluteMs: 0.2 } as const;
 export const configLabels: Record<string, string> = { basic: 'normal', regex: 'regex-256', graphql: 'GraphQL-64K',
   hmac: 'HMAC-1MiB', rs256: 'RS256/JWKS', bare: 'no-op baseline' };
 const quantiles = ['p50', 'p95', 'p99'] as const;
 /**
  * Only p50 gates. On a shared developer machine p95/p99 of sub-millisecond loopback requests moved up to ~3x between
- * back-to-back runs, so a tail gate would fail on noise; tails are still measured and reported against advisory budgets.
+ * adjacent runs and up to ~6x across the full range of runs, so a tail gate would fail on noise; tails are still measured
+ * and reported against advisory budgets.
  */
 export const gatedQuantiles = ['p50'] as const;
 type Variant = 'bare' | 'generated';
@@ -42,6 +43,8 @@ export type SeriesResult = { series: string; caseId: string; variant: Variant; c
   n: number; wallMs: { p50: number; p95: number; p99: number }; workerdCpuUsPerRequest: number | null; clientCpuUsPerRequest: number };
 export type RunResult = { environment: Environment; identity: unknown; load: typeof load; series: SeriesResult[] };
 export type Environment = { platform: string; arch: string; cpuModel: string; cpuCount: number; node: string; workerd: string };
+/** The only machine facts a check compares; same-model hardware, OS updates and background load are not detected. */
+const environmentKeys = ['platform', 'arch', 'cpuModel', 'cpuCount', 'node', 'workerd'] as const;
 
 export function environment(): Environment {
   return { platform: process.platform, arch: process.arch, cpuModel: os.cpus()[0]?.model || 'unknown', cpuCount: os.cpus().length,
@@ -164,6 +167,7 @@ export type Budget = { schemaVersion: 1; scope: string; environment: Environment
 export const median = (values: number[]): number => { const sorted = [...values].sort((a, b) => a - b), mid = sorted.length >> 1;
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2; };
 const round = (value: number) => Math.round(value * 1e4) / 1e4;
+const limitFor = (medianMs: number, relativeTolerance: number) => round(medianMs + Math.max(medianMs * relativeTolerance, margin.absoluteMs));
 
 /** Per-series median of each quantile and CPU figure across runs; the result is what the budget is checked against. */
 export function aggregateRuns(runs: RunResult[]): RunResult {
@@ -189,8 +193,7 @@ export function deriveBudget(runs: RunResult[]): Budget {
       const mid = median(values), spread = mid > 0 ? (Math.max(...values) - Math.min(...values)) / mid : 0;
       // Round first so the stored budget is exactly what evaluateBudget recomputes from the stored fields.
       const medianMs = round(mid), relativeTolerance = round(Math.max(margin.minRelative, margin.multiplier * spread));
-      entry.quantiles[q] = { runsMs: values.map(round), medianMs, spread: round(spread), relativeTolerance,
-        budgetMs: round(medianMs + Math.max(medianMs * relativeTolerance, margin.absoluteMs)) };
+      entry.quantiles[q] = { runsMs: values.map(round), medianMs, spread: round(spread), relativeTolerance, budgetMs: limitFor(medianMs, relativeTolerance) };
     }
     return entry;
   });
@@ -200,15 +203,45 @@ export function deriveBudget(runs: RunResult[]): Budget {
     series };
 }
 
+const uniqueNames = (names: string[], label: string) => {
+  const seen = new Set<string>();
+  for (const name of names) { assert.ok(!seen.has(name), `Duplicate ${label} series ${name}`); seen.add(name); }
+  return seen;
+};
+
+/**
+ * A budget is trusted only when it is complete and self-consistent: every compared environment key, the current margin rule,
+ * unique series, and each stored limit equal to the limit its own median and tolerance produce. Anything else is an Error.
+ */
+export function validateBudget(budget: Budget): void {
+  assert.equal(budget.schemaVersion, 1, 'Unknown budget schema');
+  for (const key of environmentKeys) {
+    const value = budget.environment?.[key];
+    assert.ok(typeof value === (key === 'cpuCount' ? 'number' : 'string'), `Budget environment.${key} is missing`);
+  }
+  assert.deepEqual([budget.margin?.multiplier, budget.margin?.minRelative, budget.margin?.absoluteMs], [margin.multiplier, margin.minRelative, margin.absoluteMs],
+    'Budget margin differs from this runner');
+  uniqueNames(budget.series.map(entry => entry.series), 'budget');
+  for (const entry of budget.series) for (const q of quantiles) {
+    const limit = entry.quantiles?.[q];
+    assert.ok(limit && [limit.medianMs, limit.relativeTolerance, limit.budgetMs].every(Number.isFinite), `${entry.series} ${q} budget is incomplete`);
+    const expected = limitFor(limit.medianMs, limit.relativeTolerance);
+    assert.ok(limit.budgetMs === expected, `${entry.series} ${q} budgetMs ${limit.budgetMs} disagrees with ${expected}`);
+  }
+}
+
 export function evaluateBudget(budget: Budget, run: RunResult) {
-  const mismatched = (Object.keys(budget.environment) as Array<keyof Environment>).filter(key => budget.environment[key] !== run.environment[key]);
+  validateBudget(budget);
+  const mismatched = environmentKeys.filter(key => budget.environment[key] !== run.environment[key]);
+  const measured = uniqueNames(run.series.map(item => item.series), 'measured');
+  for (const name of measured) assert.ok(budget.series.some(entry => entry.series === name), 'No budget for measured series ' + name);
   const rows = budget.series.map(entry => {
     const observed = run.series.find(item => item.series === entry.series);
     assert.ok(observed, 'Missing series ' + entry.series);
+    // Compare against the stored limit, the same number every report shows.
     return { series: entry.series, config: entry.config, deny: entry.deny, quantiles: quantiles.map(q => ({ quantile: q, observedMs: observed.wallMs[q],
-      budgetMs: entry.quantiles[q].budgetMs, gating: (gatedQuantiles as readonly string[]).includes(q), pass: checkBudget(observed.wallMs[q], entry.quantiles[q].medianMs, entry.quantiles[q].relativeTolerance, margin.absoluteMs) })) };
+      budgetMs: entry.quantiles[q].budgetMs, gating: (gatedQuantiles as readonly string[]).includes(q), pass: observed.wallMs[q] <= entry.quantiles[q].budgetMs })) };
   });
-  assert.equal(rows.length, run.series.length, 'Run and budget series differ');
   const exceeded = (gating: boolean) => rows.flatMap(row => row.quantiles.filter(item => !item.pass && item.gating === gating)
     .map(item => `${row.series} ${item.quantile} ${item.observedMs.toFixed(3)} > ${item.budgetMs} ms`));
   const failed = exceeded(true), advisoryExceeded = exceeded(false);
@@ -239,7 +272,8 @@ async function main(): Promise<number> {
   }
   assert.equal(mode, 'check', 'Usage: benchmark-edge-local.js check|calibrate');
   const budget = JSON.parse(fs.readFileSync(budgetFile, 'utf8')) as Budget;
-  assert.equal(budget.schemaVersion, 1, 'Unknown budget schema');
+  validateBudget(budget);
+  assert.deepEqual(budget.series.map(entry => entry.series).sort(), seriesPlan().map(item => item.series).sort(), 'Budget series differ from the benchmark plan');
   assert.deepEqual([budget.load, budget.checkRuns, budget.gatedQuantiles], [load, checkRuns, gatedQuantiles], 'Budget was calibrated under a different load or gate');
   const runs: RunResult[] = [];
   try { for (let i = 0; i < checkRuns; i++) runs.push(await runOnce()); }
