@@ -167,7 +167,17 @@ export type Budget = { schemaVersion: 1; scope: string; environment: Environment
 export const median = (values: number[]): number => { const sorted = [...values].sort((a, b) => a - b), mid = sorted.length >> 1;
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2; };
 const round = (value: number) => Math.round(value * 1e4) / 1e4;
-const limitFor = (medianMs: number, relativeTolerance: number) => round(medianMs + Math.max(medianMs * relativeTolerance, margin.absoluteMs));
+/** Calibration run counts accepted by `calibrate`; a stored budget must lie in the same range. */
+const calibrationRunRange = { min: 3, max: 10 } as const;
+/**
+ * The one derivation used by calibrate and by validation: round the runs first, then compute every stored figure from those
+ * rounded runs, so a stored budget can be recomputed exactly from its own `runsMs`.
+ */
+function deriveLimit(runsMs: number[]) {
+  const mid = median(runsMs), spread = mid > 0 ? (Math.max(...runsMs) - Math.min(...runsMs)) / mid : 0;
+  const medianMs = round(mid), relativeTolerance = round(Math.max(margin.minRelative, margin.multiplier * spread));
+  return { runsMs, medianMs, spread: round(spread), relativeTolerance, budgetMs: round(medianMs + Math.max(medianMs * relativeTolerance, margin.absoluteMs)) };
+}
 
 /** Per-series median of each quantile and CPU figure across runs; the result is what the budget is checked against. */
 export function aggregateRuns(runs: RunResult[]): RunResult {
@@ -183,17 +193,14 @@ export function aggregateRuns(runs: RunResult[]): RunResult {
 }
 
 export function deriveBudget(runs: RunResult[]): Budget {
-  assert.ok(runs.length >= 3, 'At least three calibration runs required');
+  assert.ok(runs.length >= calibrationRunRange.min, 'At least three calibration runs required');
   const first = runs[0];
   for (const run of runs) assert.deepEqual(run.environment, first.environment, 'Calibration runs must share one machine and runtime');
   const series = first.series.map(({ series: name, config, deny }) => {
     const entry = { series: name, config, deny, quantiles: {} } as BudgetEntry;
     for (const q of quantiles) {
       const values = runs.map(run => { const found = run.series.find(item => item.series === name); assert.ok(found, 'Missing series ' + name); return found.wallMs[q]; });
-      const mid = median(values), spread = mid > 0 ? (Math.max(...values) - Math.min(...values)) / mid : 0;
-      // Round first so the stored budget is exactly what evaluateBudget recomputes from the stored fields.
-      const medianMs = round(mid), relativeTolerance = round(Math.max(margin.minRelative, margin.multiplier * spread));
-      entry.quantiles[q] = { runsMs: values.map(round), medianMs, spread: round(spread), relativeTolerance, budgetMs: limitFor(medianMs, relativeTolerance) };
+      entry.quantiles[q] = deriveLimit(values.map(round));
     }
     return entry;
   });
@@ -211,7 +218,8 @@ const uniqueNames = (names: string[], label: string) => {
 
 /**
  * A budget is trusted only when it is complete and self-consistent: every compared environment key, the current margin rule,
- * unique series, and each stored limit equal to the limit its own median and tolerance produce. Anything else is an Error.
+ * a valid calibration count, unique series, and for each quantile positive finite calibration runs from which every stored
+ * figure (median, spread, tolerance, limit) is recomputed exactly. Anything else is an Error.
  */
 export function validateBudget(budget: Budget): void {
   assert.equal(budget.schemaVersion, 1, 'Unknown budget schema');
@@ -221,12 +229,21 @@ export function validateBudget(budget: Budget): void {
   }
   assert.deepEqual([budget.margin?.multiplier, budget.margin?.minRelative, budget.margin?.absoluteMs], [margin.multiplier, margin.minRelative, margin.absoluteMs],
     'Budget margin differs from this runner');
+  const calibrationRuns = budget.calibration?.runs;
+  assert.ok(Number.isSafeInteger(calibrationRuns) && calibrationRuns >= calibrationRunRange.min && calibrationRuns <= calibrationRunRange.max,
+    `Budget calibration.runs must be an integer ${calibrationRunRange.min}..${calibrationRunRange.max}`);
+  assert.ok(Array.isArray(budget.series), 'Budget series is missing');
   uniqueNames(budget.series.map(entry => entry.series), 'budget');
   for (const entry of budget.series) for (const q of quantiles) {
     const limit = entry.quantiles?.[q];
-    assert.ok(limit && [limit.medianMs, limit.relativeTolerance, limit.budgetMs].every(Number.isFinite), `${entry.series} ${q} budget is incomplete`);
-    const expected = limitFor(limit.medianMs, limit.relativeTolerance);
-    assert.ok(limit.budgetMs === expected, `${entry.series} ${q} budgetMs ${limit.budgetMs} disagrees with ${expected}`);
+    assert.ok(limit, `${entry.series} ${q} budget is missing`);
+    const runsMs = limit.runsMs;
+    assert.ok(Array.isArray(runsMs) && runsMs.length === calibrationRuns && runsMs.every(value => Number.isFinite(value) && value > 0 && round(value) === value),
+      `${entry.series} ${q} runsMs must hold ${calibrationRuns} positive finite values with at most 4 decimals`);
+    const stored = [limit.medianMs, limit.spread, limit.relativeTolerance, limit.budgetMs];
+    const derived = deriveLimit(runsMs), expected = [derived.medianMs, derived.spread, derived.relativeTolerance, derived.budgetMs];
+    assert.ok(stored.every((value, index) => value === expected[index]),
+      `${entry.series} ${q} stored [median, spread, tolerance, limit] ${JSON.stringify(stored)} disagrees with ${JSON.stringify(expected)} from runsMs`);
   }
 }
 
@@ -243,7 +260,8 @@ export function evaluateBudget(budget: Budget, run: RunResult) {
       budgetMs: entry.quantiles[q].budgetMs, gating: (gatedQuantiles as readonly string[]).includes(q), pass: observed.wallMs[q] <= entry.quantiles[q].budgetMs })) };
   });
   const exceeded = (gating: boolean) => rows.flatMap(row => row.quantiles.filter(item => !item.pass && item.gating === gating)
-    .map(item => `${row.series} ${item.quantile} ${item.observedMs.toFixed(3)} > ${item.budgetMs} ms`));
+    // Unrounded on both sides: rounding the observed value can print "2.831 > 2.831".
+    .map(item => `${row.series} ${item.quantile} ${item.observedMs} > ${item.budgetMs} ms`));
   const failed = exceeded(true), advisoryExceeded = exceeded(false);
   const status = mismatched.length ? 'INCONCLUSIVE' : failed.length ? 'FAIL' : 'PASS';
   return { status, environmentMismatch: mismatched, failed, advisoryExceeded, rows };
@@ -259,7 +277,7 @@ async function main(): Promise<number> {
   const budgetFile = path.resolve(options['--budget'] || defaultBudgetFile);
   if (mode === 'calibrate') {
     const runs = Number(options['--runs']);
-    assert.ok(Number.isSafeInteger(runs) && runs >= 3 && runs <= 10 && options['--output-dir'], 'calibrate requires --runs 3..10 and --output-dir');
+    assert.ok(Number.isSafeInteger(runs) && runs >= calibrationRunRange.min && runs <= calibrationRunRange.max && options['--output-dir'], 'calibrate requires --runs 3..10 and --output-dir');
     const directory = path.resolve(options['--output-dir']); fs.mkdirSync(directory, { recursive: true });
     const results: RunResult[] = [];
     for (let run = 0; run < runs; run++) {
