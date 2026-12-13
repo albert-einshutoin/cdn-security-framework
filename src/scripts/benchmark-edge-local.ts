@@ -218,8 +218,8 @@ const uniqueNames = (names: string[], label: string) => {
 
 /**
  * A budget is trusted only when it is complete and self-consistent: every compared environment key, the current margin rule,
- * a valid calibration count, unique series, and for each quantile positive finite calibration runs from which every stored
- * figure (median, spread, tolerance, limit) is recomputed exactly. Anything else is an Error.
+ * a valid calibration count, unique series, exactly the p50/p95/p99 quantiles, and for each positive finite calibration runs from which every stored
+ * figure (median, spread, tolerance, limit) is recomputed exactly and finite. Anything else is an Error.
  */
 export function validateBudget(budget: Budget): void {
   assert.equal(budget.schemaVersion, 1, 'Unknown budget schema');
@@ -234,6 +234,10 @@ export function validateBudget(budget: Budget): void {
     `Budget calibration.runs must be an integer ${calibrationRunRange.min}..${calibrationRunRange.max}`);
   assert.ok(Array.isArray(budget.series), 'Budget series is missing');
   uniqueNames(budget.series.map(entry => entry.series), 'budget');
+  for (const entry of budget.series) {
+    const keys = Object.keys(entry.quantiles ?? {}).sort();
+    assert.deepEqual(keys, [...quantiles].sort(), `${entry.series} quantiles must be exactly ${quantiles.join(', ')}`);
+  }
   for (const entry of budget.series) for (const q of quantiles) {
     const limit = entry.quantiles?.[q];
     assert.ok(limit, `${entry.series} ${q} budget is missing`);
@@ -242,6 +246,9 @@ export function validateBudget(budget: Budget): void {
       `${entry.series} ${q} runsMs must hold ${calibrationRuns} positive finite values with at most 4 decimals`);
     const stored = [limit.medianMs, limit.spread, limit.relativeTolerance, limit.budgetMs];
     const derived = deriveLimit(runsMs), expected = [derived.medianMs, derived.spread, derived.relativeTolerance, derived.budgetMs];
+    // Huge runs can overflow while deriving, and a stored 1e400 parses to Infinity too; equal infinities would always pass.
+    assert.ok([...stored, ...expected].every(Number.isFinite),
+      `${entry.series} ${q} stored [${stored.join(', ')}] or derived [${expected.join(', ')}] is not finite`);
     assert.ok(stored.every((value, index) => value === expected[index]),
       `${entry.series} ${q} stored [median, spread, tolerance, limit] ${JSON.stringify(stored)} disagrees with ${JSON.stringify(expected)} from runsMs`);
   }

@@ -338,6 +338,15 @@ function localBudgetTests() {
   const { calibration: _calibration, ...noCalibration } = edge;
   assert.throws(() => evaluateBudget(noCalibration as typeof edge, run(1)), /calibration\.runs/);
   assert.throws(() => evaluateBudget({ ...edge, calibration: { ...edge.calibration, runs: 2 } }, run(1)), /calibration\.runs/);
+  // Finite runs whose derivation overflows (1e400 parses to Infinity too) must not yield an always-passing limit (#1187 re-verify 72b4882 P2).
+  assert.throws(() => evaluateBudget(withP50({ runsMs: [2, 2, 1.1e304], medianMs: 2, spread: 5.5e303, relativeTolerance: 1.1e304, budgetMs: Infinity }), run(5)),
+    /basic\/generated p50 .*not finite/);
+  // The quantile set is exactly p50/p95/p99; an extra or missing key is an Error, not silently ignored (#1187 re-verify 72b4882 P3).
+  const withQuantiles = (quantiles: Record<string, unknown>) => ({ ...edge, series: [{ ...edge.series[0], quantiles }] }) as typeof edge;
+  assert.throws(() => evaluateBudget(withQuantiles({ ...edge.series[0].quantiles, p90: edge.series[0].quantiles.p95 }), run(1)),
+    /basic\/generated quantiles must be exactly p50, p95, p99/);
+  const { p99: _p99, ...withoutP99 } = edge.series[0].quantiles;
+  assert.throws(() => evaluateBudget(withQuantiles(withoutP99), run(1)), /basic\/generated quantiles must be exactly p50, p95, p99/);
   // The failure message shows the compared numbers unrounded, so observed > limit is always visible (#1187 re-verify P3).
   assert.match(evaluateBudget(edge, run(2.69981)).failed[0], /^basic\/generated p50 2\.69981 > 2\.6998 ms$/);
   // The committed default budget is valid under the same derivation.
