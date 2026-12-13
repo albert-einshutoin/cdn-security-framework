@@ -77,6 +77,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "npm run build:ts && node scripts/compile.js",
     "benchmark:compiler": "node scripts/benchmark-compiler.js",
+    "benchmark:edge:check": "npm run build:ts && node scripts/benchmark-edge-local.js check",
     "benchmark:openapi": "npm run build:ts && node scripts/benchmark-openapi.js --profile full",
     "benchmark:openapi:ci": "node scripts/benchmark-openapi.js --profile ci",
     "benchmark:source-analysis": "npm run build:ts && node scripts/benchmark-source-analysis.js --profile full",

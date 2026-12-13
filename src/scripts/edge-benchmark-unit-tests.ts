@@ -7,8 +7,9 @@ import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 import { transformSync } from 'esbuild';
 import { gateway, origin, createDirectTarget, readFixtureBody, type FixtureEnv, benchmarkCases } from './edge-benchmark-fixture';
-import { joinProviderCpu, checkBudget, quantileInterval, assessAaRepeatability } from './edge-benchmark-cpu';
+import { sha, joinProviderCpu, checkBudget, quantileInterval, assessAaRepeatability } from './edge-benchmark-cpu';
 import { runK6Series, prepareBenchmark } from './benchmark-edge-k6';
+import { verifyResponse, deriveBudget, evaluateBudget, validateBudget, aggregateRuns, parseCpuTime, seriesPlan, load, defaultBudgetFile, type RunResult } from './benchmark-edge-local';
 import { collectCpuEvents, joinProviderCapture, clientPopulation, bindCpuSeries } from './collect-edge-benchmark-cpu';
 
 async function main() {
@@ -264,4 +265,92 @@ setInterval(()=>{},1000);\n`, { mode: 0o700 });
   console.log('OK: gateway byte preservation, bounded/cancelled bodies, rejection before forwarding, expiry, exact provider populations, missing CPU, PoP/version binding, and budget regression detection');
   console.log('OK: truncated k6 artifacts preserve a failed series and spawn errors preserve the final report');
 }
-void main().catch(error => { console.error(error); process.exitCode = 1; });
+/** Local budget (#1026): the oracle must reject a fast answer that skipped validation, and budgets must follow repeated runs. */
+function localBudgetTests() {
+  const spec = (id: string) => benchmarkCases.find(test => test.id === id)!;
+  const reply = (id: string, variant: string, extra = {}) => JSON.stringify({ id: 'r-1', case: id, variant,
+    bodyHash: sha(spec(id).body || ''), bodyBytes: Buffer.byteLength(spec(id).body || ''), ...extra });
+  for (const id of ['method-deny', 'regex-deny', 'graphql-deny', 'rs256-deny']) {
+    verifyResponse(spec(id), 'generated', 'r-1', spec(id).status, undefined, 'denied');
+    // Validation skipped: the request passes through to the origin exactly like the no-op baseline.
+    assert.throws(() => verifyResponse(spec(id), 'generated', 'r-1', 200, 'synthetic', reply(id, 'generated')), /deny verdict changed/);
+    assert.throws(() => verifyResponse(spec(id), 'generated', 'r-1', spec(id).status, 'synthetic', ''), /reached the origin/);
+    verifyResponse(spec(id), 'bare', 'r-1', 200, 'synthetic', reply(id, 'bare'));
+  }
+  verifyResponse(spec('hmac'), 'generated', 'r-1', 200, 'synthetic', reply('hmac', 'generated', { signatureVerified: true }));
+  assert.throws(() => verifyResponse(spec('hmac'), 'generated', 'r-1', 200, 'synthetic', reply('hmac', 'generated', { signatureVerified: false })), /signature/);
+  assert.throws(() => verifyResponse(spec('graphql'), 'generated', 'r-1', 200, 'synthetic', reply('graphql', 'generated', { bodyHash: sha('') })), /oracle mismatch/);
+  assert.throws(() => verifyResponse(spec('basic'), 'generated', 'r-1', 200, undefined, reply('basic', 'generated')), /synthetic origin/);
+  const plan = seriesPlan();
+  assert.equal(plan.length, benchmarkCases.length * 2);
+  assert.deepEqual(plan.filter(item => item.deny).map(item => item.series), ['method-deny/generated', 'regex-deny/generated', 'graphql-deny/generated', 'rs256-deny/generated']);
+  assert.deepEqual([...new Set(plan.map(item => item.config))].sort(), ['bare', 'basic', 'graphql', 'hmac', 'regex', 'rs256']);
+  assert.equal(parseCpuTime('0:01.25'), 1250); assert.equal(parseCpuTime('1:02:03.50'), 3723500); assert.equal(parseCpuTime('1-00:00:00.00'), 86400000);
+  assert.throws(() => parseCpuTime('garbage'), /Unrecognised/);
+  const environment = { platform: 'darwin', arch: 'arm64', cpuModel: 'fixture', cpuCount: 1, node: 'v0', workerd: '0' };
+  const run = (p50: number): RunResult => ({ environment, identity: {}, load, series: [{ series: 'basic/generated', caseId: 'basic', variant: 'generated',
+    config: 'basic', deny: false, expectedStatus: 200, n: 1000, wallMs: { p50, p95: p50 * 2, p99: p50 * 3 }, workerdCpuUsPerRequest: null, clientCpuUsPerRequest: 1 }] });
+  assert.throws(() => deriveBudget([run(1), run(1)]), /three calibration runs/);
+  assert.throws(() => deriveBudget([run(1), run(1), { ...run(1), environment: { ...environment, cpuCount: 2 } }]), /one machine/);
+  const budget = deriveBudget([run(1), run(1.1), run(1.2)]);
+  const p50 = budget.series[0].quantiles.p50;
+  assert.deepEqual([p50.medianMs, p50.spread, p50.relativeTolerance, p50.budgetMs], [1.1, 0.1818, 0.3636, 1.5]);
+  const noisy = deriveBudget([run(1), run(1), run(4)]).series[0].quantiles.p99;
+  assert.ok(noisy.budgetMs >= 4, 'Every calibration run must be inside its own budget');
+  assert.equal(deriveBudget([run(1), run(1), run(1)]).series[0].quantiles.p50.budgetMs, 1.2, 'Zero spread still keeps the stated floors');
+  assert.equal(evaluateBudget(budget, run(1.49)).status, 'PASS');
+  const failed = evaluateBudget(budget, run(1.6));
+  assert.equal(failed.status, 'FAIL'); assert.match(failed.failed[0], /^basic\/generated p50 1\.6 > 1\.5 ms$/);
+  const tailOnly = evaluateBudget(budget, { ...run(1.1), series: run(1.1).series.map(row => ({ ...row, wallMs: { ...row.wallMs, p99: 50 } })) });
+  assert.deepEqual([tailOnly.status, tailOnly.advisoryExceeded.length], ['PASS', run(1).series.length], 'Tail quantiles are reported, not gated');
+  assert.equal(evaluateBudget(budget, { ...run(1), environment: { ...environment, cpuModel: 'other' } }).status, 'INCONCLUSIVE');
+  assert.throws(() => evaluateBudget(budget, { ...run(1), series: [] }), /Missing series/);
+  const aggregate = aggregateRuns([run(1), run(9), run(1.2)]).series[0];
+  assert.deepEqual([aggregate.wallMs.p50, aggregate.n], [1.2, 3000], 'One disturbed run must not decide the check');
+  assert.equal(evaluateBudget(budget, aggregateRuns([run(1), run(9), run(1.2)])).status, 'PASS');
+  assert.equal(evaluateBudget(budget, aggregateRuns([run(1), run(9), run(9)])).status, 'FAIL');
+  // A forged or truncated budget must be an Error, never a PASS (#1187 review P2-1).
+  const pair = (bare: number, generated: number): RunResult => ({ environment, identity: {}, load, series: [
+    { ...run(bare).series[0], series: 'basic/bare', variant: 'bare', config: 'bare' }, { ...run(generated).series[0] }] });
+  const pairBudget = deriveBudget([pair(1, 1), pair(1, 1.1), pair(1, 1.2)]);
+  assert.equal(evaluateBudget(pairBudget, pair(1, 5)).status, 'FAIL');
+  const duplicated = { ...pairBudget, series: [pairBudget.series[0], { ...pairBudget.series[0] }] };
+  assert.throws(() => evaluateBudget(duplicated, pair(1, 5)), /Duplicate budget series basic\/bare/);
+  const { node: _dropped, ...withoutNode } = pairBudget.environment;
+  assert.throws(() => evaluateBudget({ ...pairBudget, environment: withoutNode as typeof environment }, { ...pair(1, 1), environment: { ...environment, node: 'v1' } }),
+    /Budget environment.node is missing/);
+  assert.throws(() => evaluateBudget(pairBudget, { ...pair(1, 1), series: [pair(1, 1).series[0], pair(1, 1).series[0]] }), /Duplicate measured series basic\/bare/);
+  assert.throws(() => evaluateBudget({ ...pairBudget, series: [pairBudget.series[1]] }, pair(1, 1)), /No budget for measured series basic\/bare/);
+  // The displayed limit is the compared limit; a stored limit that disagrees with its own inputs is rejected (#1187 review P3-1).
+  const edge = deriveBudget([run(2.0001), run(2.1), run(2.3)]), limit = edge.series[0].quantiles.p50;
+  assert.deepEqual([limit.medianMs, limit.relativeTolerance, limit.budgetMs], [2.1, 0.2856, 2.6998]);
+  assert.equal(evaluateBudget(edge, run(2.6998)).status, 'PASS', 'Observed equal to the displayed limit must pass');
+  assert.match(evaluateBudget(edge, run(2.6999)).failed[0], /^basic\/generated p50 2\.6999 > 2\.6998 ms$/);
+  const edited = { ...edge, series: [{ ...edge.series[0], quantiles: { ...edge.series[0].quantiles, p50: { ...limit, budgetMs: 9 } } }] };
+  assert.throws(() => evaluateBudget(edited, run(1)), /basic\/generated p50 .*disagrees with/);
+  // Every stored figure must follow from the stored calibration runs, so no recombination can hide an overrun (#1187 re-verify P2).
+  const withP50 = (patch: Record<string, unknown>) => ({ ...edge, series: [{ ...edge.series[0], quantiles: { ...edge.series[0].quantiles, p50: { ...limit, ...patch } } }] }) as typeof edge;
+  assert.throws(() => evaluateBudget(withP50({ medianMs: -1, relativeTolerance: -10, budgetMs: 9 }), run(5)), /basic\/generated p50 .*disagrees with/);
+  assert.throws(() => evaluateBudget(withP50({ relativeTolerance: 20, budgetMs: 44.1 }), run(5)), /basic\/generated p50 .*disagrees with/);
+  assert.throws(() => evaluateBudget(withP50({ runsMs: undefined }), run(1)), /basic\/generated p50 runsMs/);
+  assert.throws(() => evaluateBudget(withP50({ runsMs: [2.0001, 2.1] }), run(1)), /basic\/generated p50 runsMs/);
+  assert.throws(() => evaluateBudget(withP50({ runsMs: [-2.0001, 2.1, 2.3] }), run(1)), /basic\/generated p50 runsMs/);
+  const { calibration: _calibration, ...noCalibration } = edge;
+  assert.throws(() => evaluateBudget(noCalibration as typeof edge, run(1)), /calibration\.runs/);
+  assert.throws(() => evaluateBudget({ ...edge, calibration: { ...edge.calibration, runs: 2 } }, run(1)), /calibration\.runs/);
+  // Finite runs whose derivation overflows (1e400 parses to Infinity too) must not yield an always-passing limit (#1187 re-verify 72b4882 P2).
+  assert.throws(() => evaluateBudget(withP50({ runsMs: [2, 2, 1.1e304], medianMs: 2, spread: 5.5e303, relativeTolerance: 1.1e304, budgetMs: Infinity }), run(5)),
+    /basic\/generated p50 .*not finite/);
+  // The quantile set is exactly p50/p95/p99; an extra or missing key is an Error, not silently ignored (#1187 re-verify 72b4882 P3).
+  const withQuantiles = (quantiles: Record<string, unknown>) => ({ ...edge, series: [{ ...edge.series[0], quantiles }] }) as typeof edge;
+  assert.throws(() => evaluateBudget(withQuantiles({ ...edge.series[0].quantiles, p90: edge.series[0].quantiles.p95 }), run(1)),
+    /basic\/generated quantiles must be exactly p50, p95, p99/);
+  const { p99: _p99, ...withoutP99 } = edge.series[0].quantiles;
+  assert.throws(() => evaluateBudget(withQuantiles(withoutP99), run(1)), /basic\/generated quantiles must be exactly p50, p95, p99/);
+  // The failure message shows the compared numbers unrounded, so observed > limit is always visible (#1187 re-verify P3).
+  assert.match(evaluateBudget(edge, run(2.69981)).failed[0], /^basic\/generated p50 2\.69981 > 2\.6998 ms$/);
+  // The committed default budget is valid under the same derivation.
+  validateBudget(JSON.parse(fs.readFileSync(defaultBudgetFile, 'utf8')));
+  console.log('OK: local budget deny oracle rejects skipped validation, budgets derive from repeated runs, and other machines are INCONCLUSIVE');
+}
+void main().then(localBudgetTests).catch(error => { console.error(error); process.exitCode = 1; });

@@ -105,6 +105,17 @@ import {createDirectTarget} from './src/scripts/edge-benchmark-fixture';export d
   return { vars, identity, manifest };
 }
 
+/** Loopback-only workerd config: every role gets the fixture vars; outbound fetches reach only the synthetic origin service. */
+export function workerdConfig(roles: string[], vars: Record<string, string>, ports: Record<string, number>): string {
+  const services = roles.map(role => {
+    const bindings = Object.entries(vars).map(([name, text]) => `(name=${JSON.stringify(name)},text=${JSON.stringify(text)})`);
+    if (role === 'gateway') for (const name of ['basic', 'regex', 'graphql', 'hmac', 'rs256', 'bare']) bindings.push(`(name="${name.toUpperCase()}",service="${name}")`);
+    return `(name="${role}",worker=(modules=[(name="${role}.mjs",esModule=embed "${role}.mjs")],compatibilityDate="${compatibilityDate}",bindings=[${bindings}],globalOutbound="origin"))`;
+  });
+  const sockets = Object.entries(ports).map(([role, port]) => `(name="${role}",address="127.0.0.1:${port}",http=(),service="${role}")`);
+  return `using Workerd=import "/workerd/workerd.capnp";const config:Workerd.Config=(services=[${services},(name="internet",network=(allow=[],deny=["0.0.0.0/0","::/0"]))],sockets=[${sockets}]);`;
+}
+
 export async function runK6Series(directory: string, k6: string, load: { selected: string[]; samples: number; warmup: number; rate: number; runs: number; concurrency?: number; model?: 'arrival' | 'iterations'; comparison?: 'AA' | 'AB' }, report: any, signal: AbortSignal) {
   const { selected, samples, warmup, rate, runs } = load;
   const concurrency = load.concurrency ?? 4;
@@ -183,13 +194,7 @@ async function main() {
   const prepared = prepareBenchmark(directory, 'http://127.0.0.1:' + port, undefined, targetUrls);
   report.identitySha256 = sha(fs.readFileSync(path.join(directory, 'identity.json')));
   report.k6 = execFileSync(k6, ['version'], { encoding: 'utf8' }).trim();
-  const services = prepared.identity.generated.map(({ role }) => {
-    const bindings = Object.entries(prepared.vars).map(([name, text]) => `(name=${JSON.stringify(name)},text=${JSON.stringify(text)})`);
-    if (role === 'gateway') for (const name of ['basic', 'regex', 'graphql', 'hmac', 'rs256', 'bare']) bindings.push(`(name="${name.toUpperCase()}",service="${name}")`);
-    return `(name="${role}",worker=(modules=[(name="${role}.mjs",esModule=embed "${role}.mjs")],compatibilityDate="${compatibilityDate}",bindings=[${bindings}],globalOutbound="origin"))`;
-  });
-  const sockets = Object.entries(ports).map(([role, port]) => `(name="${role}",address="127.0.0.1:${port}",http=(),service="${role}")`);
-  fs.writeFileSync(path.join(directory, 'config.capnp'), `using Workerd=import "/workerd/workerd.capnp";const config:Workerd.Config=(services=[${services},(name="internet",network=(allow=[],deny=["0.0.0.0/0","::/0"]))],sockets=[${sockets}]);`, { mode: 0o600 });
+  fs.writeFileSync(path.join(directory, 'config.capnp'), workerdConfig(prepared.identity.generated.map(({ role }) => role), prepared.vars, ports), { mode: 0o600 });
   const controller = new AbortController(), abort = () => controller.abort(), timer = setTimeout(abort, 900000);
   process.once('SIGINT', abort); process.once('SIGTERM', abort);
   const runtime = spawn(require('workerd').default, ['serve', 'config.capnp'], { cwd: directory, env: { PATH: process.env.PATH }, stdio: ['ignore', 'pipe', 'pipe'] });
