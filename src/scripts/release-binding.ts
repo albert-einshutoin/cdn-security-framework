@@ -15,7 +15,7 @@ type Approval = {
 };
 type Job = { name: string; status: string; conclusion: string | null };
 type Run = { path: string; event: string; head_branch: string; head_sha: string; run_attempt: number; status: string; conclusion: string | null };
-type Environment = { protection_rules?: Array<{ type: string; reviewers?: unknown[]; prevent_self_review?: boolean }> };
+type Environment = { can_admins_bypass?: boolean; protection_rules?: Array<{ type: string; reviewers?: unknown[]; prevent_self_review?: boolean }> };
 type ApprovalComment = { id: number; body: string; user: { login: string }; author_association: string; issue_url?: string };
 type PackageIdentity = { name?: string; version?: string; publishConfig?: unknown; [key: string]: unknown };
 type LockIdentity = { version?: string; packages?: Record<string, { version?: string; [key: string]: unknown }>; [key: string]: unknown };
@@ -113,6 +113,7 @@ export function verifyBinding(input: {
   assert.equal(input.tagCommit, a.final.source, 'release tag commit mismatch');
   assert.ok(input.environment?.protection_rules?.some((rule) => rule.type === 'required_reviewers'
     && rule.prevent_self_review === true && Array.isArray(rule.reviewers) && rule.reviewers.length > 0), 'release environment has no required reviewer');
+  verifyNoAdminBypass(input.environment);
   assert.ok(input.rcRun && input.rcRun.path === '.github/workflows/policy-lint.yml'
     && input.rcRun.event === 'push' && input.rcRun.head_branch === 'main'
     && input.rcRun.head_sha === a.rc.source && input.rcRun.run_attempt === Number(a.rc.attempt)
@@ -128,6 +129,11 @@ export function verifyBinding(input: {
   }
   assert.deepEqual(input.rcArtifact, a.rc, 'reviewed RC tarball/run identity mismatch');
   assert.deepEqual(input.artifact, a.final, 'approved tarball/run identity mismatch');
+}
+
+// Admins must not be able to force the npm-release job past its required reviewer; a missing field is not proof.
+export function verifyNoAdminBypass(environment: Environment): void {
+  assert.equal(environment?.can_admins_bypass, false, 'release environment allows admin bypass');
 }
 
 async function github<T>(repository: string, endpoint: string, token: string): Promise<T> {
@@ -196,6 +202,7 @@ async function run(): Promise<void> {
   'release approval is incomplete');
   assert.ok(environment?.protection_rules?.some((rule) => rule.type === 'required_reviewers'
     && rule.prevent_self_review === true && Array.isArray(rule.reviewers) && rule.reviewers.length > 0), 'release environment has no required reviewer');
+  verifyNoAdminBypass(environment);
   if (process.argv[2] === 'plan') {
     const output = process.env.GITHUB_OUTPUT;
     assert.ok(output, 'missing release plan output');

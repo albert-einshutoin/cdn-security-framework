@@ -54,12 +54,13 @@ current Node version. When a local `policy/security.yml` exists, the script
 lints and builds it first, then regenerates `policy/base.yml` fixtures for the
 runtime and coverage suites.
 
-Release is automated by tag:
+Release is requested by the owner:
 
 1. Update `package.json` version.
 2. Merge the release commit to `main`.
 3. Push tag `vX.Y.Z`.
-4. `.github/workflows/release-npm.yml` runs the full gate and publishes to npm only when green.
+4. Run `.github/workflows/release-request.yml` with that tag; it starts `.github/workflows/release-npm.yml`.
+5. Approve the waiting `npm-release` job. The workflow runs the full gate and publishes to npm only when green. See [supply chain](docs/supply-chain.md).
 
 ---
 
