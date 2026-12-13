@@ -1,0 +1,237 @@
+#!/usr/bin/env node
+/**
+ * Opt-in local Edge pass-through budget (#1026). Loopback workerd only: no deploy, no network, no credentials.
+ * Local results are not real-Edge evidence; managed Edge CPU stays UNKNOWN here.
+ *
+ *   node scripts/benchmark-edge-local.js check [--budget <file>] [--output <file>]
+ *   node scripts/benchmark-edge-local.js calibrate --runs <n> --output-dir <dir> [--budget <file>]
+ *
+ * Exit: 0 PASS, 1 FAIL (budget exceeded or a deny verdict changed), 2 Error, 3 INCONCLUSIVE (budget from another machine).
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import net from 'node:net';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { performance } from 'node:perf_hooks';
+import { benchmarkCases, type BenchmarkCase } from './edge-benchmark-fixture';
+import { prepareBenchmark, workerdConfig } from './benchmark-edge-k6';
+import { checkBudget, sha, summarize } from './edge-benchmark-cpu';
+
+const root = path.resolve(__dirname, '..');
+export const defaultBudgetFile = path.join(root, 'benchmarks/edge/local-budget.json');
+/** Fixed load: closed loop, one outstanding request, so queueing never enters the wall time. */
+export const load = { samples: 1000, warmup: 200, concurrency: 1 } as const;
+/** relTol = clamp(multiplier × cross-run (max−min)/median, min, max); absTol covers timer and loopback jitter below 1 ms. */
+export const margin = { multiplier: 2, minRelative: 0.10, maxRelative: 1, absoluteMs: 0.2 } as const;
+export const configLabels: Record<string, string> = { basic: 'normal', regex: 'regex-256', graphql: 'GraphQL-64K',
+  hmac: 'HMAC-1MiB', rs256: 'RS256/JWKS', bare: 'no-op baseline' };
+const quantiles = ['p50', 'p95', 'p99'] as const;
+type Variant = 'bare' | 'generated';
+export type SeriesResult = { series: string; caseId: string; variant: Variant; config: string; deny: boolean; expectedStatus: number;
+  n: number; wallMs: { p50: number; p95: number; p99: number }; workerdCpuUsPerRequest: number | null; clientCpuUsPerRequest: number };
+export type RunResult = { environment: Environment; identity: unknown; load: typeof load; series: SeriesResult[] };
+export type Environment = { platform: string; arch: string; cpuModel: string; cpuCount: number; node: string; workerd: string };
+
+export function environment(): Environment {
+  return { platform: process.platform, arch: process.arch, cpuModel: os.cpus()[0]?.model || 'unknown', cpuCount: os.cpus().length,
+    node: process.version, workerd: require('workerd/package.json').version };
+}
+
+/** Every case in both variants. A `bare` deny case is the control: the same input reaches the origin when nothing validates it. */
+export function seriesPlan() {
+  return benchmarkCases.flatMap(spec => (['bare', 'generated'] as const).map(variant => ({ spec, variant,
+    series: spec.id + '/' + variant, config: variant === 'bare' ? 'bare' : spec.profile, deny: variant === 'generated' && spec.status >= 400 })));
+}
+
+/**
+ * Oracle for every warmup and measured response. A generated deny case must return its deny status without an origin
+ * marker; anything else must reach the synthetic origin with the exact case, variant, request id and body hash.
+ */
+export function verifyResponse(spec: BenchmarkCase, variant: Variant, requestId: string, status: number, originHeader: string | undefined, body: string): void {
+  if (variant === 'generated' && spec.status >= 400) {
+    assert.equal(status, spec.status, `${spec.id}/${variant}: deny verdict changed (validation skipped?): HTTP ${status}`);
+    assert.equal(originHeader, undefined, `${spec.id}/${variant}: denied request reached the origin`);
+    return;
+  }
+  assert.equal(status, 200, `${spec.id}/${variant}: HTTP ${status}: ${body.slice(0, 200)}`);
+  assert.equal(originHeader, 'synthetic', `${spec.id}/${variant}: response did not come from the synthetic origin`);
+  const reply = JSON.parse(body) as Record<string, unknown>;
+  assert.deepEqual([reply.id, reply.case, reply.variant, reply.bodyHash, reply.bodyBytes],
+    [requestId, spec.id, variant, sha(spec.body || ''), Buffer.byteLength(spec.body || '')], `${spec.id}/${variant}: origin oracle mismatch`);
+  if (spec.profile === 'hmac' && variant === 'generated') assert.equal(reply.signatureVerified, true, `${spec.id}/${variant}: origin signature not verified`);
+}
+
+/** Cumulative CPU of the workerd process (all its isolates). null when the platform offers no reader. */
+export function processCpuMs(pid: number): number | null {
+  if (process.platform === 'linux') {
+    const fields = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ');
+    const tick = Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }).trim());
+    return (Number(fields[11]) + Number(fields[12])) * 1000 / tick;
+  }
+  if (process.platform !== 'darwin') return null;
+  return parseCpuTime(execFileSync('ps', ['-o', 'time=', '-p', String(pid)], { encoding: 'utf8' }).trim());
+}
+/** BSD `ps -o time` format: [[dd-]hh:]mm:ss.cc */
+export function parseCpuTime(text: string): number {
+  const match = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$/.exec(text);
+  assert.ok(match, 'Unrecognised ps CPU time: ' + text);
+  const [, days = '0', hours = '0', minutes, seconds] = match;
+  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60000 + Number(seconds) * 1000;
+}
+
+function send(agent: http.Agent, port: number, probeKey: string, spec: BenchmarkCase, variant: Variant, requestId: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const started = performance.now();
+    const request = http.request({ host: '127.0.0.1', port, path: `/${spec.id}/${variant}`, method: spec.method,
+      headers: { 'x-csf-key': probeKey, 'x-csf-id': requestId, ...(spec.body ? { 'content-length': Buffer.byteLength(spec.body) } : {}) },
+      agent, timeout: 10000 }, response => {
+      const chunks: Buffer[] = []; let received = 0;
+      response.on('data', chunk => { received += chunk.length; if (received > 65536) response.destroy(new Error('Response budget exceeded')); else chunks.push(chunk); });
+      response.on('error', reject);
+      response.on('end', () => {
+        const elapsed = performance.now() - started;
+        try {
+          verifyResponse(spec, variant, requestId, response.statusCode!, response.headers['x-csf-origin'] as string | undefined, Buffer.concat(chunks).toString());
+          resolve(elapsed);
+        } catch (error) { reject(error); }
+      });
+    });
+    request.on('timeout', () => request.destroy(new Error(requestId + ': request deadline'))); request.on('error', reject);
+    request.end(spec.body);
+  });
+}
+
+/** One run on a fresh workerd: every series gets the same warmup, sample count and order. */
+export async function runOnce(): Promise<RunResult> {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'csf-edge-local-'));
+  const server = net.createServer(); server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const port = (server.address() as net.AddressInfo).port; await new Promise<void>(resolve => server.close(() => resolve()));
+  const prepared = prepareBenchmark(directory, 'http://127.0.0.1:' + port);
+  fs.writeFileSync(path.join(directory, 'config.capnp'), workerdConfig(prepared.identity.generated.map(({ role }) => role), prepared.vars, { gateway: port }), { mode: 0o600 });
+  const runtime = spawn(require('workerd').default, ['serve', 'config.capnp'], { cwd: directory, env: { PATH: process.env.PATH }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = '';
+  runtime.stdout.on('data', chunk => { log = (log + chunk).slice(-8192); }); runtime.stderr.on('data', chunk => { log = (log + chunk).slice(-8192); });
+  const closed = once(runtime, 'close');
+  const agent = new http.Agent({ keepAlive: true, maxSockets: load.concurrency });
+  try {
+    let ready = false;
+    for (let n = 0; n < 200 && !ready; n++) {
+      assert.equal(runtime.exitCode, null, 'workerd startup failed: ' + log);
+      ready = await new Promise<boolean>(resolve => { const socket = net.connect(port, '127.0.0.1');
+        socket.once('connect', () => { socket.destroy(); resolve(true); }); socket.once('error', () => resolve(false)); });
+      if (!ready) await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.ok(ready, 'workerd readiness deadline');
+    const series: SeriesResult[] = [];
+    for (const { spec, variant, series: name, config, deny } of seriesPlan()) {
+      for (let i = 0; i < load.warmup; i++) await send(agent, port, prepared.vars.PROBE_KEY, spec, variant, `${name.replace('/', '-')}-w${i}`);
+      const samples: number[] = [], cpuBefore = processCpuMs(runtime.pid!), client = process.cpuUsage();
+      for (let i = 0; i < load.samples; i++) samples.push(await send(agent, port, prepared.vars.PROBE_KEY, spec, variant, `${name.replace('/', '-')}-m${i}`));
+      const clientCpu = process.cpuUsage(client), cpuAfter = processCpuMs(runtime.pid!);
+      const { n, p50, p95, p99 } = summarize(samples);
+      series.push({ series: name, caseId: spec.id, variant, config, deny, expectedStatus: variant === 'bare' ? 200 : spec.status, n, wallMs: { p50, p95, p99 },
+        workerdCpuUsPerRequest: cpuBefore === null || cpuAfter === null ? null : (cpuAfter - cpuBefore) * 1000 / n,
+        clientCpuUsPerRequest: (clientCpu.user + clientCpu.system) / n });
+      console.error(JSON.stringify({ series: name, n, p50, p95, p99 }));
+    }
+    const { probeKey: _secret, ...manifest } = prepared.manifest;
+    return { environment: environment(), load, series, identity: { ...prepared.identity, manifestSha256: sha(JSON.stringify(manifest)),
+      runnerSha256: sha(fs.readFileSync(__filename)), packageLockSha256: sha(fs.readFileSync(path.join(root, 'package-lock.json'))) } };
+  } finally {
+    agent.destroy(); runtime.kill('SIGTERM');
+    const kill = setTimeout(() => runtime.kill('SIGKILL'), 3000);
+    await closed; clearTimeout(kill);
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+export type BudgetEntry = { series: string; config: string; deny: boolean;
+  quantiles: Record<'p50' | 'p95' | 'p99', { runsMs: number[]; medianMs: number; spread: number; relativeTolerance: number; budgetMs: number }> };
+export type Budget = { schemaVersion: 1; scope: string; environment: Environment; load: typeof load; margin: typeof margin & { rule: string };
+  calibration: { runs: number; identity: unknown }; series: BudgetEntry[] };
+
+const median = (values: number[]) => { const sorted = [...values].sort((a, b) => a - b), mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2; };
+const round = (value: number) => Math.round(value * 1e4) / 1e4;
+
+export function deriveBudget(runs: RunResult[]): Budget {
+  assert.ok(runs.length >= 3, 'At least three calibration runs required');
+  const first = runs[0];
+  for (const run of runs) assert.deepEqual(run.environment, first.environment, 'Calibration runs must share one machine and runtime');
+  const series = first.series.map(({ series: name, config, deny }) => {
+    const entry = { series: name, config, deny, quantiles: {} } as BudgetEntry;
+    for (const q of quantiles) {
+      const values = runs.map(run => { const found = run.series.find(item => item.series === name); assert.ok(found, 'Missing series ' + name); return found.wallMs[q]; });
+      const mid = median(values), spread = mid > 0 ? (Math.max(...values) - Math.min(...values)) / mid : 0;
+      // Round first so the stored budget is exactly what evaluateBudget recomputes from the stored fields.
+      const medianMs = round(mid), relativeTolerance = round(Math.min(margin.maxRelative, Math.max(margin.minRelative, margin.multiplier * spread)));
+      entry.quantiles[q] = { runsMs: values.map(round), medianMs, spread: round(spread), relativeTolerance,
+        budgetMs: round(medianMs + Math.max(medianMs * relativeTolerance, margin.absoluteMs)) };
+    }
+    return entry;
+  });
+  return { schemaVersion: 1, scope: 'local loopback workerd on the calibration machine only; not a real-Edge budget',
+    environment: first.environment, load: first.load, calibration: { runs: runs.length, identity: first.identity },
+    margin: { ...margin, rule: 'pass iff observed <= medianMs + max(medianMs * relativeTolerance, absoluteMs); relativeTolerance = clamp(multiplier * (max-min)/median over calibration runs, minRelative, maxRelative)' },
+    series };
+}
+
+export function evaluateBudget(budget: Budget, run: RunResult) {
+  const mismatched = (Object.keys(budget.environment) as Array<keyof Environment>).filter(key => budget.environment[key] !== run.environment[key]);
+  const rows = budget.series.map(entry => {
+    const observed = run.series.find(item => item.series === entry.series);
+    assert.ok(observed, 'Missing series ' + entry.series);
+    return { series: entry.series, config: entry.config, deny: entry.deny, quantiles: quantiles.map(q => ({ quantile: q, observedMs: observed.wallMs[q],
+      budgetMs: entry.quantiles[q].budgetMs, pass: checkBudget(observed.wallMs[q], entry.quantiles[q].medianMs, entry.quantiles[q].relativeTolerance, margin.absoluteMs) })) };
+  });
+  assert.equal(rows.length, run.series.length, 'Run and budget series differ');
+  const failed = rows.flatMap(row => row.quantiles.filter(item => !item.pass).map(item => `${row.series} ${item.quantile} ${item.observedMs.toFixed(3)} > ${item.budgetMs} ms`));
+  const status = mismatched.length ? 'INCONCLUSIVE' : failed.length ? 'FAIL' : 'PASS';
+  return { status, environmentMismatch: mismatched, failed, rows };
+}
+
+async function main(): Promise<number> {
+  const [mode, ...args] = process.argv.slice(2);
+  const options: Record<string, string> = {};
+  for (let at = 0; at < args.length; at += 2) {
+    assert.ok(['--budget', '--output', '--output-dir', '--runs'].includes(args[at]) && args[at + 1] && !args[at + 1].startsWith('--'), 'Invalid argument: ' + args[at]);
+    options[args[at]] = args[at + 1];
+  }
+  const budgetFile = path.resolve(options['--budget'] || defaultBudgetFile);
+  if (mode === 'calibrate') {
+    const runs = Number(options['--runs']);
+    assert.ok(Number.isSafeInteger(runs) && runs >= 3 && runs <= 10 && options['--output-dir'], 'calibrate requires --runs 3..10 and --output-dir');
+    const directory = path.resolve(options['--output-dir']); fs.mkdirSync(directory, { recursive: true });
+    const results: RunResult[] = [];
+    for (let run = 0; run < runs; run++) {
+      results.push(await runOnce());
+      fs.writeFileSync(path.join(directory, `calibration-run-${run + 1}.json`), JSON.stringify(results.at(-1), null, 2) + '\n');
+    }
+    fs.writeFileSync(budgetFile, JSON.stringify(deriveBudget(results), null, 2) + '\n');
+    console.log(JSON.stringify({ status: 'CALIBRATED', runs, budget: path.relative(root, budgetFile) }));
+    return 0;
+  }
+  assert.equal(mode, 'check', 'Usage: benchmark-edge-local.js check|calibrate');
+  const budget = JSON.parse(fs.readFileSync(budgetFile, 'utf8')) as Budget;
+  assert.equal(budget.schemaVersion, 1, 'Unknown budget schema');
+  assert.deepEqual(budget.load, load, 'Budget was calibrated under a different load');
+  let run: RunResult;
+  try { run = await runOnce(); }
+  catch (error) {
+    if (!(error instanceof assert.AssertionError) || /startup|readiness/.test(error.message)) throw error;
+    console.log(JSON.stringify({ status: 'FAIL', reason: error.message }));
+    return 1;
+  }
+  const verdict = evaluateBudget(budget, run);
+  const output = path.resolve(options['--output'] || path.join(root, 'reports', `edge-local-check-${Date.now()}.json`));
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  fs.writeFileSync(output, JSON.stringify({ ...verdict, managedEdgeCpu: 'UNKNOWN: local workerd has no managed Edge CPU', run }, null, 2) + '\n');
+  console.log(JSON.stringify({ status: verdict.status, environmentMismatch: verdict.environmentMismatch, failed: verdict.failed, report: output }));
+  return verdict.status === 'PASS' ? 0 : verdict.status === 'FAIL' ? 1 : 3;
+}
+
+if (require.main === module) main().then(code => { process.exitCode = code; }, error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 2; });

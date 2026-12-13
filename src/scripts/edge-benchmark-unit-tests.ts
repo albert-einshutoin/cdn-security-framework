@@ -7,8 +7,9 @@ import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 import { transformSync } from 'esbuild';
 import { gateway, origin, createDirectTarget, readFixtureBody, type FixtureEnv, benchmarkCases } from './edge-benchmark-fixture';
-import { joinProviderCpu, checkBudget, quantileInterval, assessAaRepeatability } from './edge-benchmark-cpu';
+import { sha, joinProviderCpu, checkBudget, quantileInterval, assessAaRepeatability } from './edge-benchmark-cpu';
 import { runK6Series, prepareBenchmark } from './benchmark-edge-k6';
+import { verifyResponse, deriveBudget, evaluateBudget, parseCpuTime, seriesPlan, load, type RunResult } from './benchmark-edge-local';
 import { collectCpuEvents, joinProviderCapture, clientPopulation, bindCpuSeries } from './collect-edge-benchmark-cpu';
 
 async function main() {
@@ -264,4 +265,42 @@ setInterval(()=>{},1000);\n`, { mode: 0o700 });
   console.log('OK: gateway byte preservation, bounded/cancelled bodies, rejection before forwarding, expiry, exact provider populations, missing CPU, PoP/version binding, and budget regression detection');
   console.log('OK: truncated k6 artifacts preserve a failed series and spawn errors preserve the final report');
 }
-void main().catch(error => { console.error(error); process.exitCode = 1; });
+/** Local budget (#1026): the oracle must reject a fast answer that skipped validation, and budgets must follow repeated runs. */
+function localBudgetTests() {
+  const spec = (id: string) => benchmarkCases.find(test => test.id === id)!;
+  const reply = (id: string, variant: string, extra = {}) => JSON.stringify({ id: 'r-1', case: id, variant,
+    bodyHash: sha(spec(id).body || ''), bodyBytes: Buffer.byteLength(spec(id).body || ''), ...extra });
+  for (const id of ['method-deny', 'regex-deny', 'graphql-deny', 'rs256-deny']) {
+    verifyResponse(spec(id), 'generated', 'r-1', spec(id).status, undefined, 'denied');
+    // Validation skipped: the request passes through to the origin exactly like the no-op baseline.
+    assert.throws(() => verifyResponse(spec(id), 'generated', 'r-1', 200, 'synthetic', reply(id, 'generated')), /deny verdict changed/);
+    assert.throws(() => verifyResponse(spec(id), 'generated', 'r-1', spec(id).status, 'synthetic', ''), /reached the origin/);
+    verifyResponse(spec(id), 'bare', 'r-1', 200, 'synthetic', reply(id, 'bare'));
+  }
+  verifyResponse(spec('hmac'), 'generated', 'r-1', 200, 'synthetic', reply('hmac', 'generated', { signatureVerified: true }));
+  assert.throws(() => verifyResponse(spec('hmac'), 'generated', 'r-1', 200, 'synthetic', reply('hmac', 'generated', { signatureVerified: false })), /signature/);
+  assert.throws(() => verifyResponse(spec('graphql'), 'generated', 'r-1', 200, 'synthetic', reply('graphql', 'generated', { bodyHash: sha('') })), /oracle mismatch/);
+  assert.throws(() => verifyResponse(spec('basic'), 'generated', 'r-1', 200, undefined, reply('basic', 'generated')), /synthetic origin/);
+  const plan = seriesPlan();
+  assert.equal(plan.length, benchmarkCases.length * 2);
+  assert.deepEqual(plan.filter(item => item.deny).map(item => item.series), ['method-deny/generated', 'regex-deny/generated', 'graphql-deny/generated', 'rs256-deny/generated']);
+  assert.deepEqual([...new Set(plan.map(item => item.config))].sort(), ['bare', 'basic', 'graphql', 'hmac', 'regex', 'rs256']);
+  assert.equal(parseCpuTime('0:01.25'), 1250); assert.equal(parseCpuTime('1:02:03.50'), 3723500); assert.equal(parseCpuTime('1-00:00:00.00'), 86400000);
+  assert.throws(() => parseCpuTime('garbage'), /Unrecognised/);
+  const environment = { platform: 'darwin', arch: 'arm64', cpuModel: 'fixture', cpuCount: 1, node: 'v0', workerd: '0' };
+  const run = (p50: number): RunResult => ({ environment, identity: {}, load, series: [{ series: 'basic/generated', caseId: 'basic', variant: 'generated',
+    config: 'basic', deny: false, expectedStatus: 200, n: 1000, wallMs: { p50, p95: p50 * 2, p99: p50 * 3 }, workerdCpuUsPerRequest: null, clientCpuUsPerRequest: 1 }] });
+  assert.throws(() => deriveBudget([run(1), run(1)]), /three calibration runs/);
+  assert.throws(() => deriveBudget([run(1), run(1), { ...run(1), environment: { ...environment, cpuCount: 2 } }]), /one machine/);
+  const budget = deriveBudget([run(1), run(1.1), run(1.2)]);
+  const p50 = budget.series[0].quantiles.p50;
+  assert.deepEqual([p50.medianMs, p50.spread, p50.relativeTolerance, p50.budgetMs], [1.1, 0.1818, 0.3636, 1.5]);
+  assert.equal(deriveBudget([run(1), run(1), run(1)]).series[0].quantiles.p50.budgetMs, 1.2, 'Zero spread still keeps the stated floors');
+  assert.equal(evaluateBudget(budget, run(1.49)).status, 'PASS');
+  const failed = evaluateBudget(budget, run(1.6));
+  assert.equal(failed.status, 'FAIL'); assert.match(failed.failed[0], /^basic\/generated p50 1\.600 > 1\.5 ms$/);
+  assert.equal(evaluateBudget(budget, { ...run(1), environment: { ...environment, cpuModel: 'other' } }).status, 'INCONCLUSIVE');
+  assert.throws(() => evaluateBudget(budget, { ...run(1), series: [] }), /Missing series/);
+  console.log('OK: local budget deny oracle rejects skipped validation, budgets derive from repeated runs, and other machines are INCONCLUSIVE');
+}
+void main().then(localBudgetTests).catch(error => { console.error(error); process.exitCode = 1; });
