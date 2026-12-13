@@ -71,6 +71,7 @@
 - 通常modeの生成Terraform JSONで `${` と `%{` をescapeし、policy文字列がtemplate補間にならないようにしました。明示Free modeでは代わりに拒否します（Upgrade notes参照）。[#1143](https://github.com/albert-einshutoin/cdn-security-framework/pull/1143) [#1141](https://github.com/albert-einshutoin/cdn-security-framework/pull/1141)
 - 依存関係のsecurity修正（`fast-uri`、`source-map-js`、criticalな `npm audit` 指摘）。[#1014](https://github.com/albert-einshutoin/cdn-security-framework/pull/1014) [#1093](https://github.com/albert-einshutoin/cdn-security-framework/pull/1093) [#1166](https://github.com/albert-einshutoin/cdn-security-framework/pull/1166)
 - release検証器は、ownerの`CSF_H01_ASSESSED_V1`記録に`evaluatorClass`（`novice`または`maintainer`）を必須とします。欠落やAI・再現などその他の値はfail closedで、どの階層でも1つのobject内に重複keyを含む記録も拒否します。bindingは`H01_EVALUATOR_CLASS=<class>`を出力し、maintainer walkthroughはそのまま見えます。区分はownerの申告であり、本人確認はされません。[#1182](https://github.com/albert-einshutoin/cdn-security-framework/pull/1182)
+- npmリリースはowner専用の `release-request.yml` から要求し、`GITHUB_TOKEN` で `release-npm.yml` をdispatchします。tagのpushではリリースは開始しません。`release-npm.yml` は `github.actor` と `github.triggering_actor` が `main` 上の `github-actions[bot]` でない限り `publish` jobをskipし、最初のstepも失敗させるため、直接起動や人間による再実行は `npm-release` の承認を求めません。unit testは`.github/`配下の他のYAMLにある既知の5つのdispatchパターンを検出しますが、YAMLから呼ぶscriptやactionは検査しないため、他のdispatcherを追加しない運用を前提とします。`npm-release` jobを承認する人間は1人です。release verifierは、environmentが `can_admins_bypass: false` を報告しない限りfail closedで停止します。[#1186](https://github.com/albert-einshutoin/cdn-security-framework/pull/1186)
 
 ### Fixed
 
