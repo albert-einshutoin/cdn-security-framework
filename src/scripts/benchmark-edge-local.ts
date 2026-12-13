@@ -25,11 +25,18 @@ const root = path.resolve(__dirname, '..');
 export const defaultBudgetFile = path.join(root, 'benchmarks/edge/local-budget.json');
 /** Fixed load: closed loop, one outstanding request, so queueing never enters the wall time. */
 export const load = { samples: 1000, warmup: 200, concurrency: 1 } as const;
+/** A check compares the per-series median of this many fresh runs, so one disturbed run cannot fail it alone. */
+export const checkRuns = 3;
 /** relTol = clamp(multiplier × cross-run (max−min)/median, min, max); absTol covers timer and loopback jitter below 1 ms. */
-export const margin = { multiplier: 2, minRelative: 0.10, maxRelative: 1, absoluteMs: 0.2 } as const;
+export const margin = { multiplier: 2, minRelative: 0.10, absoluteMs: 0.2 } as const;
 export const configLabels: Record<string, string> = { basic: 'normal', regex: 'regex-256', graphql: 'GraphQL-64K',
   hmac: 'HMAC-1MiB', rs256: 'RS256/JWKS', bare: 'no-op baseline' };
 const quantiles = ['p50', 'p95', 'p99'] as const;
+/**
+ * Only p50 gates. On a shared developer machine p95/p99 of sub-millisecond loopback requests moved up to ~3x between
+ * back-to-back runs, so a tail gate would fail on noise; tails are still measured and reported against advisory budgets.
+ */
+export const gatedQuantiles = ['p50'] as const;
 type Variant = 'bare' | 'generated';
 export type SeriesResult = { series: string; caseId: string; variant: Variant; config: string; deny: boolean; expectedStatus: number;
   n: number; wallMs: { p50: number; p95: number; p99: number }; workerdCpuUsPerRequest: number | null; clientCpuUsPerRequest: number };
@@ -151,12 +158,25 @@ export async function runOnce(): Promise<RunResult> {
 
 export type BudgetEntry = { series: string; config: string; deny: boolean;
   quantiles: Record<'p50' | 'p95' | 'p99', { runsMs: number[]; medianMs: number; spread: number; relativeTolerance: number; budgetMs: number }> };
-export type Budget = { schemaVersion: 1; scope: string; environment: Environment; load: typeof load; margin: typeof margin & { rule: string };
+export type Budget = { schemaVersion: 1; scope: string; environment: Environment; load: typeof load; checkRuns: number; gatedQuantiles: readonly string[]; margin: typeof margin & { rule: string };
   calibration: { runs: number; identity: unknown }; series: BudgetEntry[] };
 
-const median = (values: number[]) => { const sorted = [...values].sort((a, b) => a - b), mid = sorted.length >> 1;
+export const median = (values: number[]): number => { const sorted = [...values].sort((a, b) => a - b), mid = sorted.length >> 1;
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2; };
 const round = (value: number) => Math.round(value * 1e4) / 1e4;
+
+/** Per-series median of each quantile and CPU figure across runs; the result is what the budget is checked against. */
+export function aggregateRuns(runs: RunResult[]): RunResult {
+  assert.ok(runs.length > 0, 'No runs to aggregate');
+  for (const run of runs) assert.deepEqual(run.series.map(item => item.series), runs[0].series.map(item => item.series), 'Runs must share one series plan');
+  return { ...runs[0], series: runs[0].series.map((item, index) => {
+    const all = runs.map(run => run.series[index]), cpu = all.map(row => row.workerdCpuUsPerRequest);
+    return { ...item, n: all.reduce((sum, row) => sum + row.n, 0),
+      wallMs: { p50: median(all.map(row => row.wallMs.p50)), p95: median(all.map(row => row.wallMs.p95)), p99: median(all.map(row => row.wallMs.p99)) },
+      workerdCpuUsPerRequest: cpu.every(value => value !== null) ? median(cpu as number[]) : null,
+      clientCpuUsPerRequest: median(all.map(row => row.clientCpuUsPerRequest)) };
+  }) };
+}
 
 export function deriveBudget(runs: RunResult[]): Budget {
   assert.ok(runs.length >= 3, 'At least three calibration runs required');
@@ -168,15 +188,15 @@ export function deriveBudget(runs: RunResult[]): Budget {
       const values = runs.map(run => { const found = run.series.find(item => item.series === name); assert.ok(found, 'Missing series ' + name); return found.wallMs[q]; });
       const mid = median(values), spread = mid > 0 ? (Math.max(...values) - Math.min(...values)) / mid : 0;
       // Round first so the stored budget is exactly what evaluateBudget recomputes from the stored fields.
-      const medianMs = round(mid), relativeTolerance = round(Math.min(margin.maxRelative, Math.max(margin.minRelative, margin.multiplier * spread)));
+      const medianMs = round(mid), relativeTolerance = round(Math.max(margin.minRelative, margin.multiplier * spread));
       entry.quantiles[q] = { runsMs: values.map(round), medianMs, spread: round(spread), relativeTolerance,
         budgetMs: round(medianMs + Math.max(medianMs * relativeTolerance, margin.absoluteMs)) };
     }
     return entry;
   });
   return { schemaVersion: 1, scope: 'local loopback workerd on the calibration machine only; not a real-Edge budget',
-    environment: first.environment, load: first.load, calibration: { runs: runs.length, identity: first.identity },
-    margin: { ...margin, rule: 'pass iff observed <= medianMs + max(medianMs * relativeTolerance, absoluteMs); relativeTolerance = clamp(multiplier * (max-min)/median over calibration runs, minRelative, maxRelative)' },
+    environment: first.environment, load: first.load, checkRuns, gatedQuantiles, calibration: { runs: runs.length, identity: first.identity },
+    margin: { ...margin, rule: 'gated quantiles pass iff observed (median of checkRuns fresh runs) <= medianMs + max(medianMs * relativeTolerance, absoluteMs); relativeTolerance = max(multiplier * (max-min)/median over calibration runs, minRelative); with multiplier >= 1 every calibration run is inside its own budget' },
     series };
 }
 
@@ -186,12 +206,14 @@ export function evaluateBudget(budget: Budget, run: RunResult) {
     const observed = run.series.find(item => item.series === entry.series);
     assert.ok(observed, 'Missing series ' + entry.series);
     return { series: entry.series, config: entry.config, deny: entry.deny, quantiles: quantiles.map(q => ({ quantile: q, observedMs: observed.wallMs[q],
-      budgetMs: entry.quantiles[q].budgetMs, pass: checkBudget(observed.wallMs[q], entry.quantiles[q].medianMs, entry.quantiles[q].relativeTolerance, margin.absoluteMs) })) };
+      budgetMs: entry.quantiles[q].budgetMs, gating: (gatedQuantiles as readonly string[]).includes(q), pass: checkBudget(observed.wallMs[q], entry.quantiles[q].medianMs, entry.quantiles[q].relativeTolerance, margin.absoluteMs) })) };
   });
   assert.equal(rows.length, run.series.length, 'Run and budget series differ');
-  const failed = rows.flatMap(row => row.quantiles.filter(item => !item.pass).map(item => `${row.series} ${item.quantile} ${item.observedMs.toFixed(3)} > ${item.budgetMs} ms`));
+  const exceeded = (gating: boolean) => rows.flatMap(row => row.quantiles.filter(item => !item.pass && item.gating === gating)
+    .map(item => `${row.series} ${item.quantile} ${item.observedMs.toFixed(3)} > ${item.budgetMs} ms`));
+  const failed = exceeded(true), advisoryExceeded = exceeded(false);
   const status = mismatched.length ? 'INCONCLUSIVE' : failed.length ? 'FAIL' : 'PASS';
-  return { status, environmentMismatch: mismatched, failed, rows };
+  return { status, environmentMismatch: mismatched, failed, advisoryExceeded, rows };
 }
 
 async function main(): Promise<number> {
@@ -218,19 +240,19 @@ async function main(): Promise<number> {
   assert.equal(mode, 'check', 'Usage: benchmark-edge-local.js check|calibrate');
   const budget = JSON.parse(fs.readFileSync(budgetFile, 'utf8')) as Budget;
   assert.equal(budget.schemaVersion, 1, 'Unknown budget schema');
-  assert.deepEqual(budget.load, load, 'Budget was calibrated under a different load');
-  let run: RunResult;
-  try { run = await runOnce(); }
+  assert.deepEqual([budget.load, budget.checkRuns, budget.gatedQuantiles], [load, checkRuns, gatedQuantiles], 'Budget was calibrated under a different load or gate');
+  const runs: RunResult[] = [];
+  try { for (let i = 0; i < checkRuns; i++) runs.push(await runOnce()); }
   catch (error) {
     if (!(error instanceof assert.AssertionError) || /startup|readiness/.test(error.message)) throw error;
     console.log(JSON.stringify({ status: 'FAIL', reason: error.message }));
     return 1;
   }
-  const verdict = evaluateBudget(budget, run);
+  const run = aggregateRuns(runs), verdict = evaluateBudget(budget, run);
   const output = path.resolve(options['--output'] || path.join(root, 'reports', `edge-local-check-${Date.now()}.json`));
   fs.mkdirSync(path.dirname(output), { recursive: true });
-  fs.writeFileSync(output, JSON.stringify({ ...verdict, managedEdgeCpu: 'UNKNOWN: local workerd has no managed Edge CPU', run }, null, 2) + '\n');
-  console.log(JSON.stringify({ status: verdict.status, environmentMismatch: verdict.environmentMismatch, failed: verdict.failed, report: output }));
+  fs.writeFileSync(output, JSON.stringify({ ...verdict, managedEdgeCpu: 'UNKNOWN: local workerd has no managed Edge CPU', aggregate: run, runs }, null, 2) + '\n');
+  console.log(JSON.stringify({ status: verdict.status, environmentMismatch: verdict.environmentMismatch, failed: verdict.failed, advisoryExceeded: verdict.advisoryExceeded.length, report: output }));
   return verdict.status === 'PASS' ? 0 : verdict.status === 'FAIL' ? 1 : 3;
 }
 

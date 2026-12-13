@@ -1,0 +1,962 @@
+{
+  "schemaVersion": 1,
+  "scope": "local loopback workerd on the calibration machine only; not a real-Edge budget",
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpuModel": "Apple M4",
+    "cpuCount": 10,
+    "node": "v24.22.1",
+    "workerd": "1.20261202.1"
+  },
+  "load": {
+    "samples": 1000,
+    "warmup": 200,
+    "concurrency": 1
+  },
+  "checkRuns": 3,
+  "gatedQuantiles": [
+    "p50"
+  ],
+  "calibration": {
+    "runs": 5,
+    "identity": {
+      "sourceHead": "7ee20081ce53b8b410d0fa90c48d118290f4ef2f",
+      "sourceTree": "7d5d0a1caaaaf68d6d52fef40ad2e8c32928e293",
+      "sourceFiles": [
+        {
+          "file": "src/scripts/benchmark-edge-k6.ts",
+          "sha256": "00cbd2d30be6b1fa73dfb68f4bca856e131518a29bce650908ab1e3a84633782"
+        },
+        {
+          "file": "src/scripts/edge-benchmark-fixture.ts",
+          "sha256": "a42c6cd54bc9384d8152d81cab6faf11fab5e24121dd3102ddc1e5cb8ce40a73"
+        },
+        {
+          "file": "src/scripts/edge-benchmark-cpu.ts",
+          "sha256": "d7c8b93cffa3db1aeafd1619605979e8bde53055f5c853afad1fdc2065f2f4bf"
+        },
+        {
+          "file": "src/scripts/collect-edge-benchmark-cpu.ts",
+          "sha256": "874b40ff183a8b2213327b5c357e9d1c11c18bcf0765f866147c623d3b6e8899"
+        },
+        {
+          "file": "benchmarks/edge/k6.js",
+          "sha256": "bcebd9d755c56c73f85800ed6e82c2d6b9f59b3dfd7befa9baa100b066048332"
+        }
+      ],
+      "builtFiles": [
+        {
+          "file": "scripts/benchmark-edge-k6.js",
+          "sha256": "92967a62b123bca0c4fee04f80ca819a5b7e14824688e828de791045bde5c072"
+        },
+        {
+          "file": "scripts/edge-benchmark-fixture.js",
+          "sha256": "46650abc140f9cd03076e4529c3fc1ea3d27b49024c0268ba8e2b30c95bfb02f"
+        },
+        {
+          "file": "scripts/edge-benchmark-cpu.js",
+          "sha256": "68a6871ef619323c41415130051c66a66e891aaffd1d64c4bc8d75d93c142fb5"
+        },
+        {
+          "file": "scripts/collect-edge-benchmark-cpu.js",
+          "sha256": "39377294b1fad786d682e320e7bb2dc97458744e5d65cbf46780a2af71b49635"
+        }
+      ],
+      "generated": [
+        {
+          "role": "basic",
+          "policySha256": "5306cd9ffc88d8b45c6f9f6c33d93802007c7c1aaf9de69d40a769d6cb33edf7",
+          "generatedSha256": "848871bb78857ca0d541ec2827b50b65e2f93655bb4e60b5c91057810b72fa7c",
+          "handlerSha256": "71c4edbb7171271bcb64b22dc5648f0a3fcce2b27f938cc120647a4de34a577f",
+          "moduleSha256": "71c4edbb7171271bcb64b22dc5648f0a3fcce2b27f938cc120647a4de34a577f"
+        },
+        {
+          "role": "regex",
+          "policySha256": "6de7871937dc6f896c1a3cf6966bfa1358f34f5d5a3254348ce4f1fb5567e08a",
+          "generatedSha256": "c368bf2816087ff819579bc5b2ac9719266477a385003cc13cc854eb3f3c2c23",
+          "handlerSha256": "838cee78c0cff27c586d7947d2aae5dc0ff6a1969b0c84d7f0664973710d7236",
+          "moduleSha256": "838cee78c0cff27c586d7947d2aae5dc0ff6a1969b0c84d7f0664973710d7236"
+        },
+        {
+          "role": "graphql",
+          "policySha256": "e19a17d1aaea0c0fd3ee9cf34b903882817e953f747f54431aaa21fb1465c9ef",
+          "generatedSha256": "cfd54b9cd2562238cd2b45e636cf246704cccd8a58d9a000563bd57869b26e00",
+          "handlerSha256": "efaaa065e66a47553021b298a11bd13bf08ab63f07f27f28e81072cee45e0f47",
+          "moduleSha256": "efaaa065e66a47553021b298a11bd13bf08ab63f07f27f28e81072cee45e0f47"
+        },
+        {
+          "role": "hmac",
+          "policySha256": "6c019be50ddaf2661229b8b07f703a76e5d97439c217f4de99b52714dd5cc194",
+          "generatedSha256": "c2d150a0ffd7b8f3badb1d5e975c78b8f092fe0f59f2b35288517ef5fb2e5e09",
+          "handlerSha256": "8b9738d5aceeb25ba9425da54b73f9969c120e0eabb2e7bc7a3a4d97d12303e0",
+          "moduleSha256": "8b9738d5aceeb25ba9425da54b73f9969c120e0eabb2e7bc7a3a4d97d12303e0"
+        },
+        {
+          "role": "rs256",
+          "policySha256": "bd0f022cef02d76efe0aed9be24ea7f5db1754216a017b9e717cf1d18815f7d2",
+          "generatedSha256": "3085ed661bd52b213794d732a43320c1307f9b5fda7b9889b24263a9f6494ca7",
+          "handlerSha256": "d61c71d1c64a1e1952ee6e2d1f649fbd351ef2362cb11206a3b629c785cec34e",
+          "moduleSha256": "d61c71d1c64a1e1952ee6e2d1f649fbd351ef2362cb11206a3b629c785cec34e"
+        },
+        {
+          "role": "bare",
+          "handlerSha256": "2ef01a044612aa07a762e5dc14ea8eac6622aef0644d02cace15badc614acc9a",
+          "moduleSha256": "2ef01a044612aa07a762e5dc14ea8eac6622aef0644d02cace15badc614acc9a"
+        },
+        {
+          "role": "origin",
+          "handlerSha256": "621de8b290267573e2b8e66019bc0695e6a413ccb5276b6f6ab5abe6932d2875",
+          "moduleSha256": "621de8b290267573e2b8e66019bc0695e6a413ccb5276b6f6ab5abe6932d2875"
+        },
+        {
+          "role": "gateway",
+          "handlerSha256": "b7d32125a98d0c06c5ea893df0be5d6748ceb4d0795e5e8a45ac8365b5d3d645",
+          "moduleSha256": "b7d32125a98d0c06c5ea893df0be5d6748ceb4d0795e5e8a45ac8365b5d3d645"
+        }
+      ],
+      "compatibilityDate": "2026-10-12",
+      "workerd": "1.20261202.1",
+      "clientSha256": "8b6e644825afca14c5cdb681d586f6dc3b57b63e1b37836782feedf489b661b6",
+      "manifestSha256": "20a82e42019b9e85e16435dc08b81f1b5b8e2bf07b50bdddcc1f4a1d59f60dcf",
+      "runnerSha256": "02121ffebdb26d846eaa4d7c62d322b4a797cef5c7212dd5e5a382efe016add8",
+      "packageLockSha256": "ae2e5905bf85c8d8741a5fd49315a9107277b1e76224ba2cb9f5d7d0851ae26c"
+    }
+  },
+  "margin": {
+    "multiplier": 2,
+    "minRelative": 0.1,
+    "absoluteMs": 0.2,
+    "rule": "gated quantiles pass iff observed (median of checkRuns fresh runs) <= medianMs + max(medianMs * relativeTolerance, absoluteMs); relativeTolerance = max(multiplier * (max-min)/median over calibration runs, minRelative); with multiplier >= 1 every calibration run is inside its own budget"
+  },
+  "series": [
+    {
+      "series": "basic/bare",
+      "config": "bare",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.259,
+            0.2556,
+            0.2678,
+            0.3164,
+            0.2829
+          ],
+          "medianMs": 0.2678,
+          "spread": 0.2268,
+          "relativeTolerance": 0.4536,
+          "budgetMs": 0.4678
+        },
+        "p95": {
+          "runsMs": [
+            0.3186,
+            0.2946,
+            0.42,
+            0.9776,
+            0.363
+          ],
+          "medianMs": 0.363,
+          "spread": 1.8815,
+          "relativeTolerance": 3.7631,
+          "budgetMs": 1.729
+        },
+        "p99": {
+          "runsMs": [
+            0.7168,
+            0.6378,
+            1.3078,
+            1.7797,
+            0.7661
+          ],
+          "medianMs": 0.7661,
+          "spread": 1.4906,
+          "relativeTolerance": 2.9812,
+          "budgetMs": 3.05
+        }
+      }
+    },
+    {
+      "series": "basic/generated",
+      "config": "basic",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.2733,
+            0.2884,
+            0.2717,
+            0.2983,
+            0.3173
+          ],
+          "medianMs": 0.2884,
+          "spread": 0.1582,
+          "relativeTolerance": 0.3164,
+          "budgetMs": 0.4884
+        },
+        "p95": {
+          "runsMs": [
+            0.3303,
+            0.3522,
+            0.3262,
+            0.3998,
+            0.4962
+          ],
+          "medianMs": 0.3522,
+          "spread": 0.4829,
+          "relativeTolerance": 0.9657,
+          "budgetMs": 0.6923
+        },
+        "p99": {
+          "runsMs": [
+            0.7689,
+            0.7994,
+            0.8549,
+            0.9574,
+            1.0142
+          ],
+          "medianMs": 0.8549,
+          "spread": 0.2869,
+          "relativeTolerance": 0.5738,
+          "budgetMs": 1.3454
+        }
+      }
+    },
+    {
+      "series": "method-deny/bare",
+      "config": "bare",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.2698,
+            0.2597,
+            0.2758,
+            0.2686,
+            0.2792
+          ],
+          "medianMs": 0.2698,
+          "spread": 0.0726,
+          "relativeTolerance": 0.1451,
+          "budgetMs": 0.4698
+        },
+        "p95": {
+          "runsMs": [
+            0.3071,
+            0.3081,
+            0.5264,
+            0.4248,
+            0.3747
+          ],
+          "medianMs": 0.3747,
+          "spread": 0.5853,
+          "relativeTolerance": 1.1706,
+          "budgetMs": 0.8133
+        },
+        "p99": {
+          "runsMs": [
+            0.7331,
+            0.675,
+            1.0053,
+            0.7815,
+            0.7455
+          ],
+          "medianMs": 0.7455,
+          "spread": 0.4431,
+          "relativeTolerance": 0.8862,
+          "budgetMs": 1.4062
+        }
+      }
+    },
+    {
+      "series": "method-deny/generated",
+      "config": "basic",
+      "deny": true,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.2499,
+            0.2493,
+            0.2266,
+            0.2632,
+            0.2467
+          ],
+          "medianMs": 0.2493,
+          "spread": 0.1468,
+          "relativeTolerance": 0.2935,
+          "budgetMs": 0.4493
+        },
+        "p95": {
+          "runsMs": [
+            0.2902,
+            0.281,
+            0.2661,
+            0.4518,
+            0.3264
+          ],
+          "medianMs": 0.2902,
+          "spread": 0.6399,
+          "relativeTolerance": 1.2798,
+          "budgetMs": 0.6616
+        },
+        "p99": {
+          "runsMs": [
+            0.3544,
+            0.3201,
+            0.326,
+            0.7158,
+            0.4518
+          ],
+          "medianMs": 0.3544,
+          "spread": 1.1165,
+          "relativeTolerance": 2.233,
+          "budgetMs": 1.1458
+        }
+      }
+    },
+    {
+      "series": "regex/bare",
+      "config": "bare",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.3222,
+            0.295,
+            0.3007,
+            0.3388,
+            0.3058
+          ],
+          "medianMs": 0.3058,
+          "spread": 0.1431,
+          "relativeTolerance": 0.2861,
+          "budgetMs": 0.5058
+        },
+        "p95": {
+          "runsMs": [
+            0.4297,
+            0.3667,
+            0.3978,
+            0.6272,
+            0.4097
+          ],
+          "medianMs": 0.4097,
+          "spread": 0.6357,
+          "relativeTolerance": 1.2714,
+          "budgetMs": 0.9306
+        },
+        "p99": {
+          "runsMs": [
+            0.572,
+            0.5285,
+            0.5476,
+            1,
+            0.5849
+          ],
+          "medianMs": 0.572,
+          "spread": 0.8243,
+          "relativeTolerance": 1.6486,
+          "budgetMs": 1.515
+        }
+      }
+    },
+    {
+      "series": "regex/generated",
+      "config": "regex",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.35,
+            0.3454,
+            0.3952,
+            0.3776,
+            0.368
+          ],
+          "medianMs": 0.368,
+          "spread": 0.1353,
+          "relativeTolerance": 0.2706,
+          "budgetMs": 0.568
+        },
+        "p95": {
+          "runsMs": [
+            0.5007,
+            0.471,
+            1.319,
+            0.6228,
+            0.553
+          ],
+          "medianMs": 0.553,
+          "spread": 1.5336,
+          "relativeTolerance": 3.0673,
+          "budgetMs": 2.2492
+        },
+        "p99": {
+          "runsMs": [
+            0.7377,
+            0.5544,
+            2.3678,
+            0.9835,
+            0.7027
+          ],
+          "medianMs": 0.7377,
+          "spread": 2.4581,
+          "relativeTolerance": 4.9162,
+          "budgetMs": 4.3644
+        }
+      }
+    },
+    {
+      "series": "regex-deny/bare",
+      "config": "bare",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.275,
+            0.2683,
+            0.2739,
+            0.2626,
+            0.2893
+          ],
+          "medianMs": 0.2739,
+          "spread": 0.0977,
+          "relativeTolerance": 0.1953,
+          "budgetMs": 0.4739
+        },
+        "p95": {
+          "runsMs": [
+            0.3931,
+            0.2971,
+            0.3381,
+            0.3328,
+            0.4086
+          ],
+          "medianMs": 0.3381,
+          "spread": 0.3299,
+          "relativeTolerance": 0.6598,
+          "budgetMs": 0.5612
+        },
+        "p99": {
+          "runsMs": [
+            1.2203,
+            0.343,
+            0.4751,
+            0.512,
+            0.5667
+          ],
+          "medianMs": 0.512,
+          "spread": 1.7135,
+          "relativeTolerance": 3.427,
+          "budgetMs": 2.2666
+        }
+      }
+    },
+    {
+      "series": "regex-deny/generated",
+      "config": "regex",
+      "deny": true,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.2691,
+            0.2597,
+            0.2768,
+            0.2609,
+            0.264
+          ],
+          "medianMs": 0.264,
+          "spread": 0.0649,
+          "relativeTolerance": 0.1298,
+          "budgetMs": 0.464
+        },
+        "p95": {
+          "runsMs": [
+            0.3168,
+            0.3113,
+            0.3636,
+            0.341,
+            0.3797
+          ],
+          "medianMs": 0.341,
+          "spread": 0.2005,
+          "relativeTolerance": 0.4011,
+          "budgetMs": 0.541
+        },
+        "p99": {
+          "runsMs": [
+            0.4152,
+            0.5318,
+            0.5053,
+            0.5287,
+            0.8067
+          ],
+          "medianMs": 0.5287,
+          "spread": 0.7403,
+          "relativeTolerance": 1.4807,
+          "budgetMs": 1.3115
+        }
+      }
+    },
+    {
+      "series": "graphql/bare",
+      "config": "bare",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.3427,
+            0.3137,
+            0.3467,
+            0.4147,
+            0.3667
+          ],
+          "medianMs": 0.3467,
+          "spread": 0.2911,
+          "relativeTolerance": 0.5821,
+          "budgetMs": 0.5485
+        },
+        "p95": {
+          "runsMs": [
+            1.0174,
+            0.3665,
+            0.5042,
+            0.6382,
+            0.5673
+          ],
+          "medianMs": 0.5673,
+          "spread": 1.1473,
+          "relativeTolerance": 2.2947,
+          "budgetMs": 1.8691
+        },
+        "p99": {
+          "runsMs": [
+            1.7409,
+            0.5,
+            0.8775,
+            1.2362,
+            1.089
+          ],
+          "medianMs": 1.089,
+          "spread": 1.1395,
+          "relativeTolerance": 2.2791,
+          "budgetMs": 3.5709
+        }
+      }
+    },
+    {
+      "series": "graphql/generated",
+      "config": "graphql",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.378,
+            0.396,
+            0.4204,
+            0.4362,
+            0.4133
+          ],
+          "medianMs": 0.4133,
+          "spread": 0.1407,
+          "relativeTolerance": 0.2815,
+          "budgetMs": 0.6133
+        },
+        "p95": {
+          "runsMs": [
+            0.5482,
+            0.5965,
+            0.7188,
+            0.7976,
+            1.1083
+          ],
+          "medianMs": 0.7188,
+          "spread": 0.7792,
+          "relativeTolerance": 1.5584,
+          "budgetMs": 1.839
+        },
+        "p99": {
+          "runsMs": [
+            1.0755,
+            1.5633,
+            1.4689,
+            1.7185,
+            1.9731
+          ],
+          "medianMs": 1.5633,
+          "spread": 0.5742,
+          "relativeTolerance": 1.1483,
+          "budgetMs": 3.3584
+        }
+      }
+    },
+    {
+      "series": "graphql-deny/bare",
+      "config": "bare",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.3356,
+            0.3233,
+            0.3223,
+            0.344,
+            0.3399
+          ],
+          "medianMs": 0.3356,
+          "spread": 0.0648,
+          "relativeTolerance": 0.1296,
+          "budgetMs": 0.5356
+        },
+        "p95": {
+          "runsMs": [
+            0.415,
+            0.4144,
+            0.4284,
+            0.4837,
+            0.5565
+          ],
+          "medianMs": 0.4284,
+          "spread": 0.3316,
+          "relativeTolerance": 0.6632,
+          "budgetMs": 0.7125
+        },
+        "p99": {
+          "runsMs": [
+            0.6457,
+            0.5875,
+            0.621,
+            0.7743,
+            1.0587
+          ],
+          "medianMs": 0.6457,
+          "spread": 0.7297,
+          "relativeTolerance": 1.4594,
+          "budgetMs": 1.588
+        }
+      }
+    },
+    {
+      "series": "graphql-deny/generated",
+      "config": "graphql",
+      "deny": true,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.2768,
+            0.2919,
+            0.2935,
+            0.3176,
+            0.3075
+          ],
+          "medianMs": 0.2935,
+          "spread": 0.1391,
+          "relativeTolerance": 0.2783,
+          "budgetMs": 0.4935
+        },
+        "p95": {
+          "runsMs": [
+            0.3158,
+            0.3403,
+            0.4012,
+            0.6417,
+            0.4354
+          ],
+          "medianMs": 0.4012,
+          "spread": 0.8123,
+          "relativeTolerance": 1.6247,
+          "budgetMs": 1.053
+        },
+        "p99": {
+          "runsMs": [
+            0.3489,
+            0.3894,
+            0.6065,
+            1.2091,
+            0.7855
+          ],
+          "medianMs": 0.6065,
+          "spread": 1.4184,
+          "relativeTolerance": 2.8368,
+          "budgetMs": 2.327
+        }
+      }
+    },
+    {
+      "series": "hmac/bare",
+      "config": "bare",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            1.3203,
+            1.3517,
+            1.4271,
+            1.5094,
+            1.5888
+          ],
+          "medianMs": 1.4271,
+          "spread": 0.1881,
+          "relativeTolerance": 0.3763,
+          "budgetMs": 1.9641
+        },
+        "p95": {
+          "runsMs": [
+            1.9626,
+            2.0558,
+            2.3423,
+            2.6208,
+            2.5079
+          ],
+          "medianMs": 2.3423,
+          "spread": 0.281,
+          "relativeTolerance": 0.562,
+          "budgetMs": 3.6587
+        },
+        "p99": {
+          "runsMs": [
+            2.1624,
+            2.4106,
+            3.1778,
+            3.7115,
+            3.1508
+          ],
+          "medianMs": 3.1508,
+          "spread": 0.4917,
+          "relativeTolerance": 0.9834,
+          "budgetMs": 6.2493
+        }
+      }
+    },
+    {
+      "series": "hmac/generated",
+      "config": "hmac",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            1.9715,
+            1.955,
+            2.2809,
+            2.1792,
+            2.2441
+          ],
+          "medianMs": 2.1792,
+          "spread": 0.1496,
+          "relativeTolerance": 0.2991,
+          "budgetMs": 2.831
+        },
+        "p95": {
+          "runsMs": [
+            2.6987,
+            2.6231,
+            3.7859,
+            3.2595,
+            3.1773
+          ],
+          "medianMs": 3.1773,
+          "spread": 0.366,
+          "relativeTolerance": 0.7319,
+          "budgetMs": 5.5028
+        },
+        "p99": {
+          "runsMs": [
+            3.1218,
+            2.9412,
+            4.644,
+            4.68,
+            3.9503
+          ],
+          "medianMs": 3.9503,
+          "spread": 0.4402,
+          "relativeTolerance": 0.8803,
+          "budgetMs": 7.4277
+        }
+      }
+    },
+    {
+      "series": "rs256/bare",
+      "config": "bare",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.2646,
+            0.2653,
+            0.2857,
+            0.2745,
+            0.2652
+          ],
+          "medianMs": 0.2653,
+          "spread": 0.0795,
+          "relativeTolerance": 0.1589,
+          "budgetMs": 0.4653
+        },
+        "p95": {
+          "runsMs": [
+            0.3027,
+            0.2982,
+            0.4053,
+            0.3203,
+            0.2992
+          ],
+          "medianMs": 0.3027,
+          "spread": 0.3539,
+          "relativeTolerance": 0.7079,
+          "budgetMs": 0.517
+        },
+        "p99": {
+          "runsMs": [
+            0.4028,
+            0.3258,
+            0.6959,
+            0.3893,
+            0.3339
+          ],
+          "medianMs": 0.3893,
+          "spread": 0.9507,
+          "relativeTolerance": 1.9013,
+          "budgetMs": 1.1295
+        }
+      }
+    },
+    {
+      "series": "rs256/generated",
+      "config": "rs256",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.3053,
+            0.323,
+            0.3368,
+            0.3202,
+            0.3198
+          ],
+          "medianMs": 0.3202,
+          "spread": 0.0984,
+          "relativeTolerance": 0.1968,
+          "budgetMs": 0.5202
+        },
+        "p95": {
+          "runsMs": [
+            0.35,
+            0.3933,
+            0.6612,
+            0.4134,
+            0.3641
+          ],
+          "medianMs": 0.3933,
+          "spread": 0.7912,
+          "relativeTolerance": 1.5824,
+          "budgetMs": 1.0157
+        },
+        "p99": {
+          "runsMs": [
+            1.0538,
+            1.0611,
+            1.3446,
+            1.1143,
+            1.0175
+          ],
+          "medianMs": 1.0611,
+          "spread": 0.3083,
+          "relativeTolerance": 0.6165,
+          "budgetMs": 1.7153
+        }
+      }
+    },
+    {
+      "series": "rs256-deny/bare",
+      "config": "bare",
+      "deny": false,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.2662,
+            0.2955,
+            0.2793,
+            0.2718,
+            0.2747
+          ],
+          "medianMs": 0.2747,
+          "spread": 0.1066,
+          "relativeTolerance": 0.2132,
+          "budgetMs": 0.4747
+        },
+        "p95": {
+          "runsMs": [
+            0.3286,
+            0.3554,
+            0.4896,
+            0.3296,
+            0.3204
+          ],
+          "medianMs": 0.3296,
+          "spread": 0.5132,
+          "relativeTolerance": 1.0264,
+          "budgetMs": 0.6679
+        },
+        "p99": {
+          "runsMs": [
+            0.411,
+            0.4117,
+            0.9528,
+            0.3933,
+            0.477
+          ],
+          "medianMs": 0.4117,
+          "spread": 1.3592,
+          "relativeTolerance": 2.7184,
+          "budgetMs": 1.5309
+        }
+      }
+    },
+    {
+      "series": "rs256-deny/generated",
+      "config": "rs256",
+      "deny": true,
+      "quantiles": {
+        "p50": {
+          "runsMs": [
+            0.2573,
+            0.2652,
+            0.2775,
+            0.2637,
+            0.2534
+          ],
+          "medianMs": 0.2637,
+          "spread": 0.0915,
+          "relativeTolerance": 0.183,
+          "budgetMs": 0.4637
+        },
+        "p95": {
+          "runsMs": [
+            0.287,
+            0.3063,
+            0.5897,
+            0.3373,
+            0.2819
+          ],
+          "medianMs": 0.3063,
+          "spread": 1.0046,
+          "relativeTolerance": 2.0093,
+          "budgetMs": 0.9217
+        },
+        "p99": {
+          "runsMs": [
+            0.3519,
+            0.3665,
+            0.9374,
+            0.5173,
+            0.2998
+          ],
+          "medianMs": 0.3665,
+          "spread": 1.7395,
+          "relativeTolerance": 3.4789,
+          "budgetMs": 1.6415
+        }
+      }
+    }
+  ]
+}

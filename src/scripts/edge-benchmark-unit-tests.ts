@@ -9,7 +9,7 @@ import { transformSync } from 'esbuild';
 import { gateway, origin, createDirectTarget, readFixtureBody, type FixtureEnv, benchmarkCases } from './edge-benchmark-fixture';
 import { sha, joinProviderCpu, checkBudget, quantileInterval, assessAaRepeatability } from './edge-benchmark-cpu';
 import { runK6Series, prepareBenchmark } from './benchmark-edge-k6';
-import { verifyResponse, deriveBudget, evaluateBudget, parseCpuTime, seriesPlan, load, type RunResult } from './benchmark-edge-local';
+import { verifyResponse, deriveBudget, evaluateBudget, aggregateRuns, parseCpuTime, seriesPlan, load, type RunResult } from './benchmark-edge-local';
 import { collectCpuEvents, joinProviderCapture, clientPopulation, bindCpuSeries } from './collect-edge-benchmark-cpu';
 
 async function main() {
@@ -295,12 +295,20 @@ function localBudgetTests() {
   const budget = deriveBudget([run(1), run(1.1), run(1.2)]);
   const p50 = budget.series[0].quantiles.p50;
   assert.deepEqual([p50.medianMs, p50.spread, p50.relativeTolerance, p50.budgetMs], [1.1, 0.1818, 0.3636, 1.5]);
+  const noisy = deriveBudget([run(1), run(1), run(4)]).series[0].quantiles.p99;
+  assert.ok(noisy.budgetMs >= 4, 'Every calibration run must be inside its own budget');
   assert.equal(deriveBudget([run(1), run(1), run(1)]).series[0].quantiles.p50.budgetMs, 1.2, 'Zero spread still keeps the stated floors');
   assert.equal(evaluateBudget(budget, run(1.49)).status, 'PASS');
   const failed = evaluateBudget(budget, run(1.6));
   assert.equal(failed.status, 'FAIL'); assert.match(failed.failed[0], /^basic\/generated p50 1\.600 > 1\.5 ms$/);
+  const tailOnly = evaluateBudget(budget, { ...run(1.1), series: run(1.1).series.map(row => ({ ...row, wallMs: { ...row.wallMs, p99: 50 } })) });
+  assert.deepEqual([tailOnly.status, tailOnly.advisoryExceeded.length], ['PASS', run(1).series.length], 'Tail quantiles are reported, not gated');
   assert.equal(evaluateBudget(budget, { ...run(1), environment: { ...environment, cpuModel: 'other' } }).status, 'INCONCLUSIVE');
   assert.throws(() => evaluateBudget(budget, { ...run(1), series: [] }), /Missing series/);
+  const aggregate = aggregateRuns([run(1), run(9), run(1.2)]).series[0];
+  assert.deepEqual([aggregate.wallMs.p50, aggregate.n], [1.2, 3000], 'One disturbed run must not decide the check');
+  assert.equal(evaluateBudget(budget, aggregateRuns([run(1), run(9), run(1.2)])).status, 'PASS');
+  assert.equal(evaluateBudget(budget, aggregateRuns([run(1), run(9), run(9)])).status, 'FAIL');
   console.log('OK: local budget deny oracle rejects skipped validation, budgets derive from repeated runs, and other machines are INCONCLUSIVE');
 }
 void main().then(localBudgetTests).catch(error => { console.error(error); process.exitCode = 1; });
