@@ -65,6 +65,16 @@ const host = (v: string) => typeof v === 'string' && v.length <= 253 && /^(?:[a-
 const time = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
 const boundedList = (v: unknown, max = 128): v is unknown[] => Array.isArray(v) && v.length <= max;
 const method = (v: unknown) => ['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE', 'TRACE', 'CONNECT'].includes(v as string);
+// Values normalizeModel accepts. Exported only so the supported-subset drift test can read the model's own lists;
+// this module is not a package entrypoint.
+export const MODEL_VOCABULARY = Object.freeze({
+  providers: Object.freeze(['aws', 'cloudflare'] as const),
+  phases: Object.freeze({
+    aws: Object.freeze(['viewer-request', 'origin-request', 'unassociated', 'unknown', 'origin-response', 'viewer-response'] as const),
+    cloudflare: Object.freeze(['worker-before-cache', 'worker-after-cache', 'worker-response', 'unassociated', 'unknown'] as const),
+  }),
+  effects: Object.freeze(['redirect', 'custom-error', 'bypass', 'skip', 'unknown'] as const),
+});
 function keys(value: object, allowed: string[]): void { must(Object.keys(value).every(k => allowed.includes(k)), 'UNRECOGNIZED_MODEL_FIELD'); }
 function stringSet(input: string[], valid: (v: string) => boolean, max = 128): string[] {
   must(boundedList(input, max) && input.every(valid), 'INVALID_MODEL_SET'); return [...new Set(input)].sort();
@@ -76,7 +86,7 @@ function request(input: ModelRequest): ModelRequest {
 }
 function normalizeModel(m: ExecutionModel): ExecutionModel {
   must(m && typeof m === 'object', 'INVALID_MODEL'); keys(m, ['version', 'provider', 'hosts', 'cacheNamespace', 'location', 'nowMs', 'flow', 'originResponds', 'associations', 'effects', 'cache']);
-  must(m.version === 2 && ['aws', 'cloudflare'].includes(m.provider) && time(m.nowMs) && host(m.cacheNamespace) && typeof m.location === 'string' && /^[a-z0-9-]{1,32}$/.test(m.location), 'INVALID_MODEL');
+  must(m.version === 2 && (MODEL_VOCABULARY.providers as readonly string[]).includes(m.provider) && time(m.nowMs) && host(m.cacheNamespace) && typeof m.location === 'string' && /^[a-z0-9-]{1,32}$/.test(m.location), 'INVALID_MODEL');
   must(m.flow === undefined || m.flow === 'standard', 'INVALID_FLOW');
   must(m.originResponds === undefined || typeof m.originResponds === 'boolean', 'INVALID_ORIGIN');
   const out: ExecutionModel = { version: 2, provider: m.provider, hosts: stringSet(m.hosts, host, 16), cacheNamespace: m.cacheNamespace, location: m.location, nowMs: m.nowMs };
@@ -85,14 +95,14 @@ function normalizeModel(m: ExecutionModel): ExecutionModel {
   if (m.originResponds !== undefined) out.originResponds = m.originResponds;
   if (m.associations !== undefined) {
     must(boundedList(m.associations), 'ASSOCIATION_LIMIT');
-    const phases = m.provider === 'aws' ? ['viewer-request', 'origin-request', 'unassociated', 'unknown', 'origin-response', 'viewer-response'] : ['worker-before-cache', 'worker-after-cache', 'worker-response', 'unassociated', 'unknown'];
+    const phases: readonly string[] = MODEL_VOCABULARY.phases[m.provider];
     out.associations = m.associations.map(a => { keys(a, ['rule', 'phase']); must(time(a.rule) && phases.includes(a.phase), 'INVALID_ASSOCIATION'); return { rule: a.rule, phase: a.phase }; }).sort((a,b) => a.rule-b.rule);
     must(new Set(out.associations.map(a => a.rule)).size === out.associations.length, 'DUPLICATE_ASSOCIATION');
   }
   if (m.effects !== undefined) {
     must(boundedList(m.effects), 'EFFECT_LIMIT');
     out.effects = m.effects.map(e => {
-      keys(e, ['kind', 'hosts', 'methods', 'paths']); must(['redirect', 'custom-error', 'bypass', 'skip', 'unknown'].includes(e.kind), 'INVALID_EFFECT');
+      keys(e, ['kind', 'hosts', 'methods', 'paths']); must((MODEL_VOCABULARY.effects as readonly string[]).includes(e.kind), 'INVALID_EFFECT');
       return { kind: e.kind, ...(e.hosts === undefined ? {} : { hosts: stringSet(e.hosts, host, 16) }), ...(e.methods === undefined ? {} : { methods: stringSet(e.methods, method) }), ...(e.paths === undefined ? {} : { paths: stringSet(e.paths, literalPath) }) };
     }).sort((a,b) => canonical(a)<canonical(b)?-1:canonical(a)>canonical(b)?1:0);
   }

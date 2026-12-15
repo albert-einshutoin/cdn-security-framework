@@ -184,6 +184,8 @@ and [benchmark](benchmarks/openapi-analysis.md).
 
 ## Internal auth × cache verification MVP (#1119)
 
+The constructs this internal model supports, returns UNKNOWN for, or rejects are listed in the [auth × cache supported subset](./auth-cache-supported-subset.md).
+
 This local prototype is internal (`src/contract/verification/`), with no package
 entrypoint, CLI, Policy schema, deployment association, or automatic Apply.
 It does not add an Entry/Release requirement to v2.0/v2.1 or complete #533.

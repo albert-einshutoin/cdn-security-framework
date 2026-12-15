@@ -172,6 +172,8 @@ deployは手動のままにします。
 
 ## 内部の認証 × キャッシュ検証MVP（#1119）
 
+この内部モデルが対応・UNKNOWN・拒否とする構成要素は[認証 × キャッシュ対応サブセット](./auth-cache-supported-subset.ja.md)に一覧があります。
+
 このローカル試作は `src/contract/verification/` の内部モジュールです。
 package entrypoint、CLI、Policy schema、配備association、自動Applyは追加しません。
 v2.0/v2.1のEntry/Release条件を増やさず、#533全体完成とも扱いません。

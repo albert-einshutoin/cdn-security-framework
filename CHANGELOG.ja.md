@@ -42,6 +42,7 @@
 - Cloudflare Free static-site profile: `firewall.waf.cloudflare_static_site` と `policy/archetypes/cloudflare-free-static-site.yml`。`--cloudflare-free` が必要で、AWS・Worker targetと `readiness` は拒否します。[#1147](https://github.com/albert-einshutoin/cdn-security-framework/pull/1147)
 - 合成Cloudflare event JSONL向けの `analyze --format cloudflare-events`（上限1 MiB、1行8 KiB、1,000 event。部分的またはUNKNOWNの入力はexit 1）と、同梱の合成sample。[#1151](https://github.com/albert-einshutoin/cdn-security-framework/pull/1151)
 - `node scripts/auth-cache-regression.js <repo-root> <base> <head> <bundle>`: 内部opt-inのauth/cache model回帰gate（exit 0 PASS、1 VIOLATEDまたはUNKNOWN、2 Error。Gitの `--no-lazy-fetch` が必要）。product CIには組み込んでいません。[#1122](https://github.com/albert-einshutoin/cdn-security-framework/pull/1122) [#1157](https://github.com/albert-einshutoin/cdn-security-framework/pull/1157) [#1158](https://github.com/albert-einshutoin/cdn-security-framework/pull/1158)
+- 内部auth/cacheモデルの対応サブセット表（`docs/auth-cache-supported-subset.ja.md`、EN/JA）：Supported・Partial・UNKNOWN・Error・モデル外の構成要素を一覧し、出荷済みモデルとの一致をdrift testで検査します。公開APIと実行時の動作は変わりません。[#1185](https://github.com/albert-einshutoin/cdn-security-framework/pull/1185)
 - 保存済みCloudflare deployment・eventの内部比較（deployment fixture receipt、phase別WAF設定比較: MATCHED / DIFFERENT / UNKNOWN）。公開CLIやschemaはありません。[#1139](https://github.com/albert-einshutoin/cdn-security-framework/pull/1139) [#1149](https://github.com/albert-einshutoin/cdn-security-framework/pull/1149)
 
 ### Changed
@@ -70,6 +71,8 @@
 - `analyze` の出力で機密値をredactします。[#1025](https://github.com/albert-einshutoin/cdn-security-framework/pull/1025)
 - 通常modeの生成Terraform JSONで `${` と `%{` をescapeし、policy文字列がtemplate補間にならないようにしました。明示Free modeでは代わりに拒否します（Upgrade notes参照）。[#1143](https://github.com/albert-einshutoin/cdn-security-framework/pull/1143) [#1141](https://github.com/albert-einshutoin/cdn-security-framework/pull/1141)
 - 依存関係のsecurity修正（`fast-uri`、`source-map-js`、criticalな `npm audit` 指摘）。[#1014](https://github.com/albert-einshutoin/cdn-security-framework/pull/1014) [#1093](https://github.com/albert-einshutoin/cdn-security-framework/pull/1093) [#1166](https://github.com/albert-einshutoin/cdn-security-framework/pull/1166)
+- release検証器は、ownerの`CSF_H01_ASSESSED_V1`記録に`evaluatorClass`（`novice`または`maintainer`）を必須とします。欠落やAI・再現などその他の値はfail closedで、どの階層でも1つのobject内に重複keyを含む記録も拒否します。bindingは`H01_EVALUATOR_CLASS=<class>`を出力し、maintainer walkthroughはそのまま見えます。区分はownerの申告であり、本人確認はされません。[#1182](https://github.com/albert-einshutoin/cdn-security-framework/pull/1182)
+- npmリリースはowner専用の `release-request.yml` から要求し、`GITHUB_TOKEN` で `release-npm.yml` をdispatchします。tagのpushではリリースは開始しません。`release-npm.yml` は `github.actor` と `github.triggering_actor` が `main` 上の `github-actions[bot]` でない限り `publish` jobをskipし、最初のstepも失敗させるため、直接起動や人間による再実行は `npm-release` の承認を求めません。unit testは`.github/`配下の他のYAMLにある既知の5つのdispatchパターンを検出しますが、YAMLから呼ぶscriptやactionは検査しないため、他のdispatcherを追加しない運用を前提とします。`npm-release` jobを承認する人間は1人です。release verifierは、environmentが `can_admins_bypass: false` を報告しない限りfail closedで停止します。[#1186](https://github.com/albert-einshutoin/cdn-security-framework/pull/1186)
 
 ### Fixed
 
