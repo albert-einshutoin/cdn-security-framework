@@ -27,6 +27,8 @@ artifact に変換します。CDN / WAF の動作やアプリケーション認�
 
 ### Capability status
 
+この表には、上記の技術基準を確認した後に main に加わった未公開の機能も含みます。
+
 | Capability | Status | Interface | Limit |
 | --- | --- | --- | --- |
 | OpenAPI inspect | Implemented | CLI/API | local refs only |
@@ -34,13 +36,21 @@ artifact に変換します。CDN / WAF の動作やアプリケーション認�
 | OpenAPI↔Policy drift | Implemented | CLI/JSON/SARIF/GHA | no source needed |
 | NestJS Source Analyzer core | Experimental/Implemented core | Programmatic | no app execution; metadata is not enforcement proof |
 | Source-aware contract diff CLI | Planned v2.1 | — | — |
+| Next.js advisory guard and diagnostics | Experimental / opt-in | Policy candidate and `advisory check` | guard for CVE-2025-29927 only, diagnostics for five other catalog entries |
+| Cloudflare Free preflight | Experimental / opt-in | `compile-cloudflare-waf.js --cloudflare-free` | local limits and optional saved inventory only |
+| Cloudflare Free static-site profile | Experimental / opt-in | `firewall.waf.cloudflare_static_site` | WAF only, requires `--cloudflare-free` |
+| Cloudflare event review | Experimental / opt-in | `analyze --format cloudflare-events` | synthetic JSONL only, no automatic changes |
+| Build output checks | Implemented | `doctor --out-dir <dir>` | checks both `edge/` and `infra/` under the selected directory |
 | Auth/cache model verification (#1119) | Implemented bounded core | Internal harness | model-only; no deployed authentication proof |
+| Auth/cache regression gate | Experimental / opt-in | Internal `scripts/auth-cache-regression.js` | compares AWS and Cloudflare model inputs at two commits outside product CI |
 | Cloudflare artifact HTTP verification (#1123) | Implemented local MVP | Internal native HTTP harness | bound artifact/runtime; no live Cloud or AWS cache proof |
-| Runtime / Deployment Evidence (#534) | Planned beyond the local MVP | — | Phase B; release version not adopted |
+| Saved deployment evidence | Internal / experimental | Artifact receipts and Cloudflare WAF comparison | saved fixtures only, no live verification |
+| Local Edge benchmark | Opt-in / development only | `npm run benchmark:edge:check` | local workerd timings and deny responses only |
+| Runtime / Deployment Evidence (#534) | Planned beyond local and saved evidence | — | Phase B; release version not adopted |
 | Policy Composition / Regression Guard (#536) | Planned | — | Phase D; release version not adopted |
 | LSP/VS Code (#539) | Optional after GA | — | release version not adopted |
 
-有界model coreとlocal artifact MVPはinternal・未公開の実装であり、public verifier APIやPhase A/B全体の完了ではありません。Deployment検証とprovider同値性はPlannedです。[#1119](https://github.com/albert-einshutoin/cdn-security-framework/issues/1119)と[#1123](https://github.com/albert-einshutoin/cdn-security-framework/issues/1123)に受入範囲を記録し、[#533 → #534 → #1118 → #536](ROADMAP.ja.md#4-version-release-train)で製品採用を判断します。
+有界model coreとlocal artifact MVPはinternal・未公開の実装であり、public verifier APIやPhase A/B全体の完了ではありません。保存済みの記録で比較できるのは成果物の識別情報と Cloudflare のカスタムルールの一部です。実環境の検証とプロバイダー間のセキュリティ同値性の確認は引き続き計画段階です。[#1119](https://github.com/albert-einshutoin/cdn-security-framework/issues/1119)と[#1123](https://github.com/albert-einshutoin/cdn-security-framework/issues/1123)に受入範囲を記録し、[#533 → #534 → #1118 → #536](ROADMAP.ja.md#4-version-release-train)で製品採用を判断します。
 
 対応済み interface は [OpenAPI 導入ガイド](openapi-integration.ja.md)、
 [NestJS Source Analysis](source-analysis-nestjs.ja.md)、[CLI リファレンス](cli.ja.md)、

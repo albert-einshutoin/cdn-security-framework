@@ -77,6 +77,8 @@ Published: **1.4.0 / Policy schema 1**. The technical baseline checked on 2026-1
 
 ### Capability status
 
+This table includes unpublished additions to main since the technical baseline above.
+
 | Capability | Status | Interface | Limit |
 | --- | --- | --- | --- |
 | OpenAPI inspect | Implemented | CLI/API | local refs only |
@@ -84,9 +86,17 @@ Published: **1.4.0 / Policy schema 1**. The technical baseline checked on 2026-1
 | OpenAPI↔Policy drift | Implemented | CLI/JSON/SARIF/GHA | no source needed |
 | NestJS Source Analyzer core | Experimental/Implemented core | Programmatic | no app execution; metadata is not enforcement proof |
 | Source-aware contract diff CLI | Planned v2.1 | — | — |
+| Next.js advisory guard and diagnostics | Experimental / opt-in | Policy candidate and `advisory check` | guard for CVE-2025-29927 only, diagnostics for five other catalog entries |
+| Cloudflare Free preflight | Experimental / opt-in | `compile-cloudflare-waf.js --cloudflare-free` | local limits and optional saved inventory only |
+| Cloudflare Free static-site profile | Experimental / opt-in | `firewall.waf.cloudflare_static_site` | WAF only, requires `--cloudflare-free` |
+| Cloudflare event review | Experimental / opt-in | `analyze --format cloudflare-events` | synthetic JSONL only, no automatic changes |
+| Build output checks | Implemented | `doctor --out-dir <dir>` | checks both `edge/` and `infra/` under the selected directory |
 | Auth/cache model verification (#1119) | Implemented bounded core | Internal harness | model-only; no deployed authentication proof |
+| Auth/cache regression gate | Experimental / opt-in | Internal `scripts/auth-cache-regression.js` | compares AWS and Cloudflare model inputs at two commits outside product CI |
 | Cloudflare artifact HTTP verification (#1123) | Implemented local MVP | Internal native HTTP harness | bound artifact/runtime; no live Cloud or AWS cache proof |
-| Runtime / Deployment Evidence (#534) | Planned beyond the local MVP | — | Phase B; release version not adopted |
+| Saved deployment evidence | Internal / experimental | Artifact receipts and Cloudflare WAF comparison | saved fixtures only, no live verification |
+| Local Edge benchmark | Opt-in / development only | `npm run benchmark:edge:check` | local workerd timings and deny responses only |
+| Runtime / Deployment Evidence (#534) | Planned beyond local and saved evidence | — | Phase B; release version not adopted |
 | Policy Composition / Regression Guard (#536) | Planned | — | Phase D; release version not adopted |
 | LSP/VS Code (#539) | Optional after GA | — | release version not adopted |
 
@@ -159,6 +169,8 @@ This framework addresses these with **"policy-driven" + "runtime separation"**.
 In a **2026-10-16 Cloudflare Workers Free pilot**, provider CPU p95 log-display values were **1–5 ms** across five selected workloads: normal forwarding, 256 regex rules with an approximately 8 KiB path, 64 KiB GraphQL, 1 MiB HMAC body signing, and RS256/JWKS authentication. The run started 8,809 client requests and retained 6,500 samples from completed measurement intervals.
 
 These CPU values aggregate the whole pilot, including startup and warmup; their effective CPU sample counts and underlying precision are unverified. They are separate from the client timing samples. The run stopped when the **test gateway** hit its Free CPU limit on the no-op 1 MiB path, so the planned three runs did not complete. Qualification remains **INCONCLUSIVE**, with no production SLO or regression threshold established.
+
+The [local benchmark](docs/benchmarks/cloudflare-edge-pilot.md) rerun was **INCONCLUSIVE** because the workerd version differed from calibration. The separate Cloudflare capture lacks complete per-request CPU data.
 
 See the [pilot results, conditions, and benchmark qualification plan](docs/benchmarks/cloudflare-edge-pilot.md) and [aggregate data](docs/benchmarks/cloudflare-edge-pilot.json). This is a version-pinned observation, not a speed guarantee for all policies, requests, or Edge platforms.
 
