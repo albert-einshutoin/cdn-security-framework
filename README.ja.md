@@ -72,6 +72,8 @@ OpenAPI、source analysis、policy、runtime evidence は別々の Truth であ�
 
 ### Capability status
 
+この表には、上記の技術基準を確認した後に main に加わった未公開の機能も含みます。
+
 | Capability | Status | Interface | Limit |
 | --- | --- | --- | --- |
 | OpenAPI inspect | Implemented | CLI/API | local refs only |
@@ -79,9 +81,17 @@ OpenAPI、source analysis、policy、runtime evidence は別々の Truth であ�
 | OpenAPI↔Policy drift | Implemented | CLI/JSON/SARIF/GHA | no source needed |
 | NestJS Source Analyzer core | Experimental/Implemented core | Programmatic | no app execution; metadata is not enforcement proof |
 | Source-aware contract diff CLI | Planned v2.1 | — | — |
+| Next.js advisory guard and diagnostics | Experimental / opt-in | Policy candidate and `advisory check` | guard for CVE-2025-29927 only, diagnostics for five other catalog entries |
+| Cloudflare Free preflight | Experimental / opt-in | `compile-cloudflare-waf.js --cloudflare-free` | local limits and optional saved inventory only |
+| Cloudflare Free static-site profile | Experimental / opt-in | `firewall.waf.cloudflare_static_site` | WAF only, requires `--cloudflare-free` |
+| Cloudflare event review | Experimental / opt-in | `analyze --format cloudflare-events` | synthetic JSONL only, no automatic changes |
+| Build output checks | Implemented | `doctor --out-dir <dir>` | checks both `edge/` and `infra/` under the selected directory |
 | Auth/cache model verification (#1119) | Implemented bounded core | Internal harness | model-only; no deployed authentication proof |
+| Auth/cache regression gate | Experimental / opt-in | Internal `scripts/auth-cache-regression.js` | compares AWS and Cloudflare model inputs at two commits outside product CI |
 | Cloudflare artifact HTTP verification (#1123) | Implemented local MVP | Internal native HTTP harness | bound artifact/runtime; no live Cloud or AWS cache proof |
-| Runtime / Deployment Evidence (#534) | Planned beyond the local MVP | — | Phase B; release version not adopted |
+| Saved deployment evidence | Internal / experimental | Artifact receipts and Cloudflare WAF comparison | saved fixtures only, no live verification |
+| Local Edge benchmark | Opt-in / development only | `npm run benchmark:edge:check` | local workerd timings and deny responses only |
+| Runtime / Deployment Evidence (#534) | Planned beyond local and saved evidence | — | Phase B; release version not adopted |
 | Policy Composition / Regression Guard (#536) | Planned | — | Phase D; release version not adopted |
 | LSP/VS Code (#539) | Optional after GA | — | release version not adopted |
 
@@ -155,6 +165,8 @@ candidate と provider capability finding は適用前にレビューしてく�
 **2026-10-16のCloudflare Workers Freeでの予備計測**では、通常転送、正規表現256件・約8KiBパス、GraphQL 64KiB、HMAC本文署名1MiB、RS256/JWKS認証の5ケースで、CPU p95のログ集計表示が **1〜5ms** でした。クライアント要求を8,809件開始し、完了した測定区間6,500件の応答時間を保存しました。
 
 CPUの値は起動・ウォームアップ等を含むpilot全体の集計で、有効CPUサンプル数と元データの分解能は未確認です。クライアント応答時間のサンプルとは母集団が異なります。no-opの1MiB本文処理で**検証用gateway**がFreeのCPU上限に達して停止し、予定した3周は未完了です。資格判定は **INCONCLUSIVE**、本番SLO・回帰判定閾値は未確定です。
+
+開発用の[ローカル計測](docs/benchmarks/cloudflare-edge-pilot.ja.md)では、workerd のバージョンが基準環境と異なり、再計測の判定は **INCONCLUSIVE** でした。実環境の CPU 計測もリクエストごとのデータが揃っていません。
 
 詳細は[結果・測定条件・正式ベンチマークに必要な条件](docs/benchmarks/cloudflare-edge-pilot.ja.md)と[集計データ](docs/benchmarks/cloudflare-edge-pilot.json)を参照してください。特定バージョンでの観測であり、全ポリシー・全要求・全Edge環境の速度保証は行いません。
 
