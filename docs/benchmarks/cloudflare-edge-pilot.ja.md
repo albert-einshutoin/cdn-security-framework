@@ -14,7 +14,7 @@ npm ci --ignore-scripts
 npm run benchmark:edge:check
 ```
 
-**[main の 73d60df](https://github.com/albert-einshutoin/cdn-security-framework/blob/73d60df103c0bb9e9da235aa798f107974ef5a0f/package.json) での実測結果**は `INCONCLUSIVE`（終了コード 3）で、`environmentMismatch: ["workerd"]` と表示されました。[#1188](https://github.com/albert-einshutoin/cdn-security-framework/pull/1188) で workerd が `1.20261210.1` に更新されています。この実行では予算超過はありませんでしたが、ランタイムが一致しないため合格とは判定できません。
+**[main の 73d60df](https://github.com/albert-einshutoin/cdn-security-framework/blob/73d60df103c0bb9e9da235aa798f107974ef5a0f/package.json) での実測結果**は `INCONCLUSIVE`（終了コード 3）で、`environmentMismatch: ["workerd"]` と表示されました。[#1188](https://github.com/albert-einshutoin/cdn-security-framework/pull/1188) で workerd が `1.20261210.1` に更新されていました。この実行では予算超過はありませんでしたが、ランタイムが一致しないため合格とは判定できません。
 
 [計測プログラム](https://github.com/albert-einshutoin/cdn-security-framework/blob/73d60df103c0bb9e9da235aa798f107974ef5a0f/src/scripts/benchmark-edge-local.ts)は `reports/` 以下のレポートのパスを出力します。`rows` で予算との比較を、`aggregate.series` で経過時間とクライアントおよび workerd プロセス全体のリクエストあたり平均 CPU 時間（µs）を確認できます。workerd の CPU を取得できない場合は `null`、実 Edge の CPU は常に `UNKNOWN` です。校正ファイルに CPU の実測値や上限はありません。
 
