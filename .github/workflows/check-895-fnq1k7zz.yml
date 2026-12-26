@@ -1,0 +1,118 @@
+name: "Disposable check behavior study 895"
+on:
+  pull_request:
+    branches: ['probe/895-fnq1k7zz-base']
+    types: [opened, synchronize]
+permissions: {}
+env:
+  CONDITION: 'control'
+
+# Synthetic signals only. This history has no product files or common ancestor with main.
+jobs:
+  package-producer:
+    if: github.head_ref == 'probe/895-fnq1k7zz-case' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      scenario: ${{ steps.mode.outputs.scenario }}
+    steps:
+      - id: mode
+        run: echo "scenario=$CONDITION" >> "$GITHUB_OUTPUT"
+  consumer0:
+    name: "package-consumer (20.17.0)"
+    needs: package-producer
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'Synthetic consumer 20.17.0'
+  consumer1:
+    name: "package-consumer (22)"
+    needs: package-producer
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'Synthetic consumer 22'
+  consumer2:
+    name: "package-consumer (24)"
+    needs: package-producer
+    if: needs.package-producer.outputs.scenario != 'consumer-skip'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'Synthetic consumer 24'
+  consumer3:
+    name: "package-consumer (18.20.8)"
+    needs: package-producer
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'Synthetic consumer 18.20.8'
+  consumer4:
+    name: "package-consumer (20.16.0)"
+    needs: package-producer
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'Synthetic consumer 20.16.0'
+  package-acceptance:
+    if: always()
+    needs: [package-producer, consumer0, consumer1, consumer2, consumer3, consumer4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require the producer and every simulated consumer
+        env:
+          PRODUCER: ${{ needs.package-producer.result }}
+          ROW0: ${{ needs.consumer0.result }}
+          ROW1: ${{ needs.consumer1.result }}
+          ROW2: ${{ needs.consumer2.result }}
+          ROW3: ${{ needs.consumer3.result }}
+          ROW4: ${{ needs.consumer4.result }}
+        run: |
+          for result in "$PRODUCER" "$ROW0" "$ROW1" "$ROW2" "$ROW3" "$ROW4"; do
+            echo "$result"
+            test "$result" = success || exit 1
+          done
+  pr-selective:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      report-ready: ${{ steps.output.outputs.ready }}
+    steps:
+      - id: output
+        run: |
+          if [ "$CONDITION" = comparison-skip ]; then
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+  pr-shadow-full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      report-ready: ${{ steps.output.outputs.ready }}
+    steps:
+      - id: output
+        run: echo 'ready=true' >> "$GITHUB_OUTPUT"
+  pr-impact-comparison:
+    if: >-
+      always() &&
+      needs.pr-selective.outputs.report-ready == 'true' &&
+      needs.pr-shadow-full.outputs.report-ready == 'true'
+    needs: [pr-selective, pr-shadow-full]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'Synthetic comparison'
+  contract-diff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Controlled result for the isolated PR
+        run: |
+          case "$CONDITION" in
+            failure) exit 1 ;;
+            cancellation) sleep 270; exit 1 ;;
+            control|comparison-skip|consumer-skip) exit 0 ;;
+            *) exit 2 ;;
+          esac
