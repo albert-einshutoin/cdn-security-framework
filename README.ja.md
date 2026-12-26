@@ -4,6 +4,8 @@
 
 CDN Security Framework は、YAMLで記述したポリシーからAWS・Cloudflare向けのエッジコードとWAF設定を生成します。
 
+**2.0候補版**では、OpenAPIの宣言とCDNの許可範囲を比較できます。下の注文APIの例で、拒否された操作の特定から修正後の再確認まで試せます。
+
 ## 公開版1.4.0を試す
 
 Node.js 20.17.0以上とnpmを使って、静的サイト用のポリシーをビルドします。新しいディレクトリを作成できたときだけ処理が進むので、既存プロジェクトのポリシーはそのまま残ります。
@@ -23,7 +25,7 @@ mkdir cdn-security-1.4-demo && (
 
 ## 2.0候補版で、CDNが拒否するAPI操作を見つける
 
-注文APIの `GET /orders` に `POST /orders` を追加したのに、CDNのポリシーが `GET` だけを許可している例です。[2.0.0-rc.0のソース](https://github.com/albert-einshutoin/cdn-security-framework/tree/98009478bc349e9d64132c1c0909bb66890d035a)を取得し、リポジトリのルートから実行してください。この未公開候補版はポリシースキーマ2を使います。候補版のtarballを受け取った場合は[パッケージの検証手順](docs/quickstart.ja.md)を参照してください。
+注文APIに `POST /orders` を追加したのに、ポリシーは `GET` だけを許可している例です。未公開の2.0.0-rc.0（ポリシースキーマ2）のソースを開き、Node.js 24 と npm を使ってリポジトリのルートから実行します。候補のtarballを使う場合は[照合手順](docs/quickstart.ja.md)から始めてください。
 
 ```bash
 npm ci
@@ -217,7 +219,7 @@ Terraform / CloudFormation / CDK / WAF の利用例は [IaC 連携](docs/iac.ja.
 - [NestJS Source Analysis](docs/source-analysis-nestjs.ja.md) — appを実行しないexperimentalなprogrammatic source metadata
 - [CLI リファレンス](docs/cli.ja.md) — `init` / `build` / `emit-waf` / `doctor` / `readiness` / `capabilities` / `explain` / `diff` / `migrate`
 - [プログラマティック API](docs/programmatic-api.ja.md) — `require('cdn-security-framework')` で CI / IaC から直接呼び出し
-- [Package/API manifest](docs/api-manifest.json) — entrypoint、schema、bin、package file contract の機械可読 inventory
+- [Package/API manifest](docs/programmatic-api.ja.md) — entrypoint、schema、bin、package file contract の機械可読 inventory
 - [Compiler strictness](docs/compiler-strictness.ja.md) — phase contract、strict check、残る dynamic area
 - [アーキタイプ](docs/archetypes.ja.md) — アプリ形状別プリセット（SPA / REST API / 管理画面 / マイクロサービス）
 - [ポリシーレシピ](docs/recipes.ja.md) — Cognito API、SPA、管理画面、署名付き download、Cloudflare GraphQL の copyable snippet
@@ -325,11 +327,8 @@ node node_modules/cdn-security-framework/scripts/policy-lint.js policy/security.
   * [Release compatibility matrix](docs/release-matrix.ja.md): Node 20.17.0 / 22 / 24 の証拠と cross-version digest 比較
   * [Deterministic output audit](docs/determinism-audit.ja.md): contract/report/golden の反復検証と privacy 境界
 * **公開手順（owner が開始）**:
-  1. `package.json` の version を更新（例: `1.0.1`）
-  2. `main` へコミット/プッシュ
-  3. `v1.0.1` タグを作成して push
-  4. そのタグを指定して `Request npm release` workflowを実行し、`release-npm.yml` を開始
-  5. 承認待ちの `npm-release` jobを承認すると、GitHub Actions が公開前チェックを実行し、全て成功時のみ npm へ公開
+  1. [公開条件](docs/ROADMAP.ja.md)に沿って同じ候補の技術監査と日英の実測を完了し、オーナーが GO を記録します。
+  2. リリースPRは package・lock の版と日英の変更履歴に限定します。最終 main の成果物を照合し、[承認と公開手順](docs/supply-chain.ja.md)を実施します。
 * **npm 認証**:
   * 推奨: npm Trusted Publishing（OIDC, `npm publish --provenance`）
   * フォールバック: リポジトリシークレット `NPM_TOKEN` を設定してトークン公開

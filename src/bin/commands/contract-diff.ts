@@ -157,7 +157,7 @@ export function registerContractDiffCommand(program: Command): void {
     .option('--environment <name>', 'Deployment environment for scoped finding exceptions')
     .option('--format <format>', 'Output format: text | json | sarif | github-summary', 'text')
     .option('--out <path>', 'Write the report inside the workspace')
-    .option('--fail-on <severity>', 'Failure threshold: error | warning | never', 'error')
+    .option('--fail-on <severity>', 'Failure threshold: error | warning | never (report only)', 'error')
     .option('--include-suppressed', 'Include suppressed findings in the report')
     .option('--workspace-root <path>', 'Workspace boundary for all inputs and output', '.')
     .option('--force', 'Overwrite an existing regular output file')

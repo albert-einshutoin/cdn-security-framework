@@ -92,12 +92,34 @@ flowchart LR
 
 ## 6. Review cadence と release gate
 
-1. Entry / evidence review: [#541](https://github.com/albert-einshutoin/cdn-security-framework/issues/541).
-2. Current candidate audits: [#887](https://github.com/albert-einshutoin/cdn-security-framework/issues/887), [#889](https://github.com/albert-einshutoin/cdn-security-framework/issues/889), [#891](https://github.com/albert-einshutoin/cdn-security-framework/issues/891), [#890](https://github.com/albert-einshutoin/cdn-security-framework/issues/890), [#1024](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024).
-3. Midpoint / implementation-status review: [#542](https://github.com/albert-einshutoin/cdn-security-framework/issues/542).
-4. RC GO/NO-GO: [#895](https://github.com/albert-einshutoin/cdn-security-framework/issues/895).
-5. Version change / release preparation / separately approved publication: [#571](https://github.com/albert-einshutoin/cdn-security-framework/issues/571).
-6. Post-release outcome review: [#545](https://github.com/albert-einshutoin/cdn-security-framework/issues/545).
+### 2.0.0 の公開範囲
+
+API 開発者がローカルで OpenAPI 3.0/3.1 を検査し、既存の Policy を変更せずに候補を生成し、仕様の宣言と Policy の許可の差をレビューできることを目標とします。対応範囲内で AWS / Cloudflare 向けの成果物を生成します。
+
+| RC 選定前の確認順 | 利用者が確認できること | 照合先 |
+| --- | --- | --- |
+| 1. 診断と CI 判定 | 問題のあるルートとメソッドから根拠と修正案を追える。全体の `request.allow_methods` とルート別制約を区別し、判定不能な範囲が分かる。`--fail-on never` の終了コード 0 だけで安全と判断しない。 | #890 / #1024 |
+| 2. 候補のレビューと対処 | 元の入力を保持し、候補と `.meta.json` の省略理由を確認して修正または期限付き例外を選べる。Text、JSON、SARIF、GitHub Summary で件数と抑制の扱いを確認できる。 | #890 / #1024 |
+| 3. 導入と移行 | 空の環境で日英のサンプルを試し、両ターゲットの対応範囲を確認できる。配布物と文書の版表示が一致し、schema 1 のバックアップ、schema 2 への移行、隔離環境での 1.4.0 への復旧を再現できる。 | #890 / #1024 / #542 |
+
+ルート別メソッド制限の新規実装、自動適用、新規 CDN、追加の CVE 対応、実クラウドの動作保証は対象外です。第3節の実験機能はその扱いを維持します。Source-aware 標準 CLI は [#531](https://github.com/albert-einshutoin/cdn-security-framework/issues/531)、エディタ連携は [#539](https://github.com/albert-einshutoin/cdn-security-framework/issues/539) で扱います。
+
+### 初回導入の実測（H01）と受入判断
+
+同じ RC を使い、評価者が英語版と日本語版の手順をそれぞれ実施します。依存関係の事前準備は計測から外します。空の環境への導入から最初の有用な Finding までの時間、本人によるルール・ルート・根拠の説明、補助の有無、ローカル Summary までの総時間と10分目標の結果を言語別に記録します。自動テストと AI による操作は補足資料です。
+
+- `evaluatorClass=novice` は候補の実装に関わっていない初学者の実測に限ります。
+- オーナーまたは実装者の実測は [PR #1182](https://github.com/albert-einshutoin/cdn-security-framework/pull/1182) に従い `evaluatorClass=maintainer` とします。検証器はこの値を受理します。初学者の理解度と10分目標は未確認のままです。
+
+**2.0.0 の受入方針（2026-12-26）** — オーナー本人が日英の両方を実測し、`maintainer` として記録します。[#529](https://github.com/albert-einshutoin/cdn-security-framework/issues/529)、[#890](https://github.com/albert-einshutoin/cdn-security-framework/issues/890)、[#1024](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024)、[#542](https://github.com/albert-einshutoin/cdn-security-framework/issues/542)、[#895](https://github.com/albert-einshutoin/cdn-security-framework/issues/895) に残る初学者必須の記載との相違は、この決定を参照して照合します。初学者の理解度と10分目標は公開後に [#545](https://github.com/albert-einshutoin/cdn-security-framework/issues/545) で評価します。実測が済むまで、独立した技術監査を進めつつ #890・#1024・#542 の最終完了と RC GO を保留します。
+
+### 候補の選定から公開後まで
+
+1. **RC を固定する。** [#541](https://github.com/albert-einshutoin/cdn-security-framework/issues/541) の確認項目を引き継ぎ、修正を終えた main push の成功 run / attempt、source・harness・tree、tgz と consumer lock の SHA-256 を #1024 に記録します。[#887](https://github.com/albert-einshutoin/cdn-security-framework/issues/887)、[#889](https://github.com/albert-einshutoin/cdn-security-framework/issues/889)、[#891](https://github.com/albert-einshutoin/cdn-security-framework/issues/891) の監査と #890 の自動検証・H01 を同じ候補で照合します。
+2. **公開準備の開始を判断する。** オーナーが #895 で対象 RC と判断理由を記録します。GO には #1024 完了、#542 PASS、#529 の公開前必須項目の P0 / P1 残件ゼロ、必須チェックとブランチ保護の確認が必要です。#895 の停止条件に該当すれば修正または範囲を縮小して再評価します。残せる制約は、主要な操作と製品・安全性・互換性の要件を守り、危険な回避策を要さず、文書・リリースノートと追跡先に明記したものに限ります。
+3. **正式版を照合する。** GO 後の [#571](https://github.com/albert-einshutoin/cdn-security-framework/issues/571) では `package.json` と `package-lock.json` の版を 2.0.0-rc.0 から 2.0.0 に変更し、`CHANGELOG.md` と `CHANGELOG.ja.md` を更新します。この4ファイルの許可された変更を超える場合は RC を選び直し、再評価範囲を確認します。
+4. **公開を別途承認する。** 最終 main push 成功後、オーナーは RC と正式版の識別情報、日英の評価、最終差分の影響を #890 の `CSF_H01_ASSESSED_V1` に結び付け、#895 に `CSF_RELEASE_APPROVAL_V1` を記録します。[公開手順](./supply-chain.ja.md)に従い、未充足ならタグ作成前に停止します。
+5. **公開結果を確認する。** #571 で npm の版・integrity・provenance と新規インストール後の CLI / API を確認した後、#545 で初回の所要時間、CI 導入、継続利用、誤検知、移行時の問題を実測し、#531 の着手判断に使います。
 
 [#1013](https://github.com/albert-einshutoin/cdn-security-framework/issues/1013) Decision Aはmajor再分類を確定済みです。Stable v1.5.0 NO-GO（[#544](https://github.com/albert-einshutoin/cdn-security-framework/issues/544)）と旧監査[#555](https://github.com/albert-einshutoin/cdn-security-framework/issues/555)は履歴として保持し、新候補の受入を代用しません。#895のGO、#571のversion変更・release PR、tag/npm公開、Issue closeは別状態です。schema2のmain反映だけでは公開可能とは判断しません。
 

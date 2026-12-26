@@ -42,6 +42,34 @@ response_headers: {}
 }
 
 describe('Contract Diff Report v1', () => {
+  test('the CLI surfaces ignored method lists through lint, capabilities and both builds', () => {
+    const { policyPath, root } = workspace();
+    const cli = path.resolve('bin/cli.js');
+    const run = (...args: string[]) => {
+      const result = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8' });
+      expect(result.status, result.stderr).toBe(0);
+      return result;
+    };
+    try {
+      fs.writeFileSync(policyPath, JSON.stringify({
+        version: 2, request: { allow_methods: ['GET', 'POST'] }, response_headers: {},
+        routes: [{ name: 'health', match: { path_prefixes: ['/health'] }, request: { allow_methods: ['GET'] } }],
+      }));
+      const warning = 'routes[0].request.allow_methods is not enforced';
+      expect(run(path.resolve('scripts/policy-lint.js'), policyPath).stderr).toContain(warning);
+      const report = JSON.parse(run(cli, 'capabilities', '--policy', policyPath, '--json').stdout);
+      for (const target of ['aws', 'cloudflare']) {
+        expect(report.policyEvaluation.findings).toContainEqual(expect.objectContaining({
+          capabilityId: 'routes.request.allow_methods', status: 'unsupported', target,
+        }));
+        const build = run(cli, 'build', '--target', target, '--policy', policyPath, '--out-dir', target);
+        expect(build.stderr.split(warning)).toHaveLength(2);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test.each(['aws', 'cloudflare'] as const)('%s CLI and API agree on Policy path case settings', (target) => {
     const fixture = workspace();
     try {

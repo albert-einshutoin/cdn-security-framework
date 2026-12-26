@@ -1,5 +1,7 @@
 # JA 初学者評価シート — 未公開schema 2候補
 
+**2.0.0 公開前の実施者はオーナー本人です。** 同じ候補で日英の手順を別々に計測して `maintainer` と記録します。初学者の実測は公開後の #545 で追跡します。
+
 初学者評価では、このシートを候補の実装者以外の評価者へ渡してください。ownerまたは他の実装者が実施する場合は、maintainer walkthroughとしてのみ扱います（下記の**評価者区分**を参照）。担当者は、**最終main pushのsource/harness/tree/run/attempt、Actions ZIP digest、tgz SHA-256、consumer lock SHA-256**を同じ候補の信頼済み受入記録から記入します。実際の人間が実施するまで結果欄は空欄のままです。AI代理実行や実装者の再現を初学者の結果に置き換えません。
 
 **評価者区分。** ownerが[#890](https://github.com/albert-einshutoin/cdn-security-framework/issues/890)に記録する`CSF_H01_ASSESSED_V1`には`"evaluatorClass"`が必須で、release検証器が受け付ける値は2つだけです。`novice`は、上記のとおり候補を実装していない人が実施した場合に限ります。ownerまたは他の実装者が正確な候補で計測付きwalkthroughを実施した場合は`maintainer`とします。これはmaintainer walkthroughであり初学者の証拠ではなく、初学者のFinding理解と初学者の10分目標は未確認のままです（[#545](https://github.com/albert-einshutoin/cdn-security-framework/issues/545)で追跡）。値の欠落やその他の値は、AI walkthroughや実装者の再現を含めgateで不合格になります。どの階層でも、1つのobject内で同じkeyを重複して含む記録（例：同じobjectに`evaluatorClass`が2つ）も不合格です。別々のobjectに同じkeyがあるのは問題ありません。AI walkthroughは記録の外で補足証拠としてのみ添付できます。検証器は誰が実施したかを証明できません。`novice`はownerの申告であり、owner記録そのもの以上の出所保証はありません。

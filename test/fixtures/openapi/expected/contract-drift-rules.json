@@ -115,7 +115,7 @@
       "message": "The global Edge method allowlist includes methods not declared for this OpenAPI route.",
       "remediation": {
         "safeAutoFix": false,
-        "summary": "Remove undeclared methods or declare the intended operations."
+        "summary": "Check whether other routes need these methods before narrowing request.allow_methods. Enforce per-route restrictions at the origin. Declare only intended operations."
       },
       "route": {
         "path": "/users"
@@ -164,7 +164,7 @@
       "message": "The selected Edge target rejects an operation declared by OpenAPI.",
       "remediation": {
         "safeAutoFix": false,
-        "summary": "Align the effective Policy method set with the declared operation."
+        "summary": "Verify the operation is intended. Adding a method to request.allow_methods affects every route. Check origin restrictions before widening the global list."
       },
       "route": {
         "method": "POST",

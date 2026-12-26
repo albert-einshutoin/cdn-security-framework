@@ -42,7 +42,10 @@ export function comparePathMethodContractsInContext(context: ComparisonContext):
         expected: { methods: [operation.method] },
         actual: { methods: allowed.defaults.methods, decision: allowed.defaults.requestDecision },
         evidence: evidenceFor(operation, allowed, methodsPointer, 'path-method-drift-v1'),
-        remediation: { summary: 'Align the effective Policy method set with the declared operation.', safeAutoFix: false },
+        remediation: {
+          summary: 'Verify the operation is intended. Adding a method to request.allow_methods affects every route. Check origin restrictions before widening the global list.',
+          safeAutoFix: false,
+        },
       }));
     }
   }
@@ -75,13 +78,44 @@ export function comparePathMethodContractsInContext(context: ComparisonContext):
           } : {}),
         },
         evidence: evidenceFor(operations[0], allowed, methodsPointer, 'path-method-drift-v1'),
-        remediation: { summary: 'Remove undeclared methods or declare the intended operations.', safeAutoFix: false },
+        remediation: {
+          summary: monitor
+            ? 'Review would-block events and verify the global method list before enabling enforcement. Enforce per-route restrictions at the origin.'
+            : extraMethods.includes('OPTIONS') && allowed.defaults.corsOptionsBypass
+              ? 'Review CORS preflight separately. Check other routes before removing global methods. Enforce per-route restrictions at the origin.'
+              : 'Check whether other routes need these methods before narrowing request.allow_methods. Enforce per-route restrictions at the origin. Declare only intended operations.',
+          safeAutoFix: false,
+        },
       }));
     }
   }
 
   const declaredShapes = new Set(declared.operations.map(({ path }) => normalizedPathShape(path)));
   for (const rule of allowed.orderedRules) {
+    if (rule.methods.configuredButNotEnforced !== undefined) {
+      findings.push(makeFinding({
+        ruleId: 'SC-REQUEST-004',
+        severity: 'warning',
+        confidence: 'deterministic',
+        category: 'misconfiguration',
+        title: 'Per-route HTTP method filter is not enforced',
+        message: 'AWS and Cloudflare use the global method filter. A route allowlist cannot restrict or expand it.',
+        expected: { routeMethods: rule.methods.configuredButNotEnforced },
+        actual: {
+          methodSource: rule.methods.source,
+          decision: allowed.defaults.requestDecision,
+          corsOptionsBypass: allowed.defaults.corsOptionsBypass,
+        },
+        evidence: [
+          policyEvidence(allowed, `${rule.pointer}/request/allow_methods`, 'path-method-drift-v1'),
+          policyEvidence(allowed, methodsPointer, 'path-method-drift-v1'),
+        ],
+        remediation: {
+          summary: 'Enforce route-specific methods at the origin and verify them before removing this setting. Review request.allow_methods across all routes.',
+          safeAutoFix: false,
+        },
+      }));
+    }
     if (rule.auth.kind === 'none') continue;
     const policyPaths = rule.auth.exactPath
       ? rule.match.authEffectiveValues

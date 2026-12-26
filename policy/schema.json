@@ -291,7 +291,13 @@
           "request": {
             "type": "object",
             "additionalProperties": false,
-            "properties": { "allow_methods": { "type": "array", "items": { "type": "string" } } }
+            "properties": {
+              "allow_methods": {
+                "description": "Unsupported on AWS and Cloudflare. Only the global request.allow_methods filter applies. Enforce per-route restrictions at the origin.",
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
           }
         }
       }

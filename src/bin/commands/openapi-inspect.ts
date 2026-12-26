@@ -499,6 +499,13 @@ function runPolicyCandidate(
   const metadata = `${JSON.stringify(generated.metadata, null, 2)}\n`;
   writeCandidatePair(outputs, candidate, metadata);
   process.stdout.write('[SUCCESS] Created policy candidate and metadata sidecar.\n');
+  const { appliedRecommendations, omittedRecommendations, capabilityFindings } = generated.metadata;
+  process.stdout.write(
+    `Review only. Applied to candidate: ${appliedRecommendations.length}. ` +
+    `Omitted: ${omittedRecommendations.length}. Capability findings: ${capabilityFindings.length}.\n` +
+    'Review omittedRecommendations and capabilityFindings in the .meta.json sidecar. ' +
+    'Compare with your active policy, then lint and build for your target before adoption.\n',
+  );
 }
 
 function readApplicationInputs(options: ApplicationInputCliOptions): {

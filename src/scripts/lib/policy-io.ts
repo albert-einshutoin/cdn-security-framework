@@ -140,12 +140,16 @@ export function loadPolicy(policyPath: string): any {
   return loadPolicyWithWarnings(policyPath).policy;
 }
 
-/**
- * Load a policy file and return both the parsed policy and any parser
- * warnings. Throws an Error with `code === 'ENOENT'` when the file is
- * missing (so callers can map that to a friendlier "policy file not found"
- * message) and a plain Error otherwise.
- */
+export function routeMethodWarnings(policy: Partial<import('../../types/policy').CDNSecurityFrameworkPolicy> | null): string[] {
+  if (!Array.isArray(policy?.routes)) return [];
+  return policy.routes.flatMap((route, index) =>
+    route?.request?.allow_methods === undefined ? [] : [
+      `[WARN] routes[${index}].request.allow_methods is not enforced on AWS or Cloudflare. ` +
+      'Only request.allow_methods applies globally. Enforce per-route restrictions at the origin.',
+    ]);
+}
+
+/** Return parser and policy warnings. Missing files have code ENOENT. */
 export function loadPolicyWithWarnings(policyPath: string): PolicyLoadResult {
   const parsed = parsePolicyFile({ policyPath });
   if (!parsed.ok) {
@@ -156,7 +160,7 @@ export function loadPolicyWithWarnings(policyPath: string): PolicyLoadResult {
     }
     throw err;
   }
-  return { policy: parsed.policy, warnings: parsed.warnings };
+  return { policy: parsed.policy, warnings: [...parsed.warnings, ...routeMethodWarnings(parsed.policy)] };
 }
 
 export function reportPolicyWarnings(warnings: string[], policyPath?: string, logger: Pick<Console, 'warn'> = console): void {

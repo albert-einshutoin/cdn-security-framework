@@ -58,22 +58,22 @@ function assertExecutable(files: Map<string, PackedFile>, filePath: string) {
   assert.ok((file.mode & 0o111) !== 0, `${filePath} must be executable in the npm package`);
 }
 
-type SchemaHintExpectation = { path: string; schemaPath: string; required: boolean };
+type SchemaHintExpectation = { path: string; schemaPath: string };
 
 const schemaHintExpectedFiles: SchemaHintExpectation[] = [
-  { path: 'policy/base.yml', schemaPath: './schema.json', required: true },
-  { path: 'policy/profiles/balanced.yml', schemaPath: '../schema.json', required: true },
-  { path: 'policy/profiles/strict.yml', schemaPath: '../schema.json', required: true },
-  { path: 'policy/profiles/permissive.yml', schemaPath: '../schema.json', required: true },
-  { path: 'policy/archetypes/spa-static-site.yml', schemaPath: '../schema.json', required: true },
-  { path: 'policy/archetypes/cloudflare-free-static-site.yml', schemaPath: '../schema.json', required: true },
-  { path: 'policy/archetypes/rest-api.yml', schemaPath: '../schema.json', required: true },
-  { path: 'policy/archetypes/admin-panel.yml', schemaPath: '../schema.json', required: true },
-  { path: 'policy/archetypes/microservice-origin.yml', schemaPath: '../schema.json', required: true },
-  { path: 'examples/aws-cloudfront/policy/security.yml', schemaPath: '../../policy/schema.json', required: false },
-  { path: 'examples/cloudflare/policy/security.yml', schemaPath: '../../policy/schema.json', required: false },
-  { path: 'examples/aws-cloudfront/policy/profiles/balanced.yml', schemaPath: '../../policy/schema.json', required: false },
-  { path: 'examples/cloudflare/policy/profiles/balanced.yml', schemaPath: '../../policy/schema.json', required: false },
+  { path: 'policy/base.yml', schemaPath: './schema.json' },
+  { path: 'policy/profiles/balanced.yml', schemaPath: '../schema.json' },
+  { path: 'policy/profiles/strict.yml', schemaPath: '../schema.json' },
+  { path: 'policy/profiles/permissive.yml', schemaPath: '../schema.json' },
+  { path: 'policy/archetypes/spa-static-site.yml', schemaPath: '../schema.json' },
+  { path: 'policy/archetypes/cloudflare-free-static-site.yml', schemaPath: '../schema.json' },
+  { path: 'policy/archetypes/rest-api.yml', schemaPath: '../schema.json' },
+  { path: 'policy/archetypes/admin-panel.yml', schemaPath: '../schema.json' },
+  { path: 'policy/archetypes/microservice-origin.yml', schemaPath: '../schema.json' },
+  { path: 'examples/aws-cloudfront/policy/security.yml', schemaPath: '../../../policy/schema.json' },
+  { path: 'examples/cloudflare/policy/security.yml', schemaPath: '../../../policy/schema.json' },
+  { path: 'examples/aws-cloudfront/policy/profiles/balanced.yml', schemaPath: '../../../../policy/schema.json' },
+  { path: 'examples/cloudflare/policy/profiles/balanced.yml', schemaPath: '../../../../policy/schema.json' },
 ];
 
 function assertYamlSchemaHint(filePath: string, content: string, schemaPath: string) {
@@ -87,14 +87,14 @@ function assertYamlSchemaHint(filePath: string, content: string, schemaPath: str
 function assertSchemaHints(installRoot: string) {
   schemaHintExpectedFiles.forEach((entry) => {
     const absolutePath = path.join(installRoot, entry.path);
-    if (!fs.existsSync(absolutePath)) {
-      if (entry.required) {
-        assert.ok(false, `installed package must include ${entry.path}`);
-      }
-      return;
-    }
     const content = fs.readFileSync(absolutePath, 'utf8');
     assertYamlSchemaHint(entry.path, content, entry.schemaPath);
+    assert.strictEqual(path.resolve(path.dirname(absolutePath), entry.schemaPath), path.join(installRoot, 'policy/schema.json'));
+    if (entry.path.endsWith('/profiles/balanced.yml') && entry.path.startsWith('examples/')) {
+      yaml ??= require('js-yaml');
+      const balanced = fs.readFileSync(path.join(installRoot, 'policy/profiles/balanced.yml'), 'utf8');
+      assert.deepStrictEqual(yaml.load(content), yaml.load(balanced), `${entry.path} differs from the shipped balanced profile`);
+    }
   });
 }
 
@@ -362,6 +362,16 @@ export function smokeInstalledPackage(tarballPath: string, preparedConsumer?: st
       const sourceAnalysis = require(${JSON.stringify(`${packageName}/source-analysis`)});
       const nestjs = require(${JSON.stringify(`${packageName}/source/nestjs`)});
       assert.strictEqual(typeof pkg.compile, 'function');
+      for (const [target, example, edge] of [
+        ['aws', 'aws-cloudfront', 'viewer-request.js'],
+        ['cloudflare', 'cloudflare', 'cloudflare/index.ts'],
+      ]) {
+        const policyPath = path.join(pkgRoot, 'examples', example, 'policy/security.yml');
+        const outDir = path.join(process.cwd(), 'dist-example-' + target);
+        const result = pkg.compile({ target, policyPath, outDir, env: { EDGE_ADMIN_TOKEN: 'local-example-not-for-deploy' } });
+        assert.ok(result.ok, example + ' build failed: ' + result.errors.join(' '));
+        assert.ok(require('fs').existsSync(path.join(outDir, 'edge', edge)), example + ' missing edge output');
+      }
       assert.strictEqual(manifest.packageVersion, require(path.join(pkgRoot, 'package.json')).version);
       assert.strictEqual(typeof pkg.lintPolicy, 'function');
       assert.strictEqual(typeof contract.createSecurityContract, 'function');
@@ -529,12 +539,15 @@ export function smokeInstalledPackage(tarballPath: string, preparedConsumer?: st
     assert.ok(githubSummary.includes('# CDN Security Contract Diff'));
     assert.ok(githubSummary.includes('**Gate: passing**'));
     assertContractDiffWorkflow(path.join(installedRoot, 'examples', 'github-actions', 'contract-diff.yml'));
-    run(cliPath, [
+    const preview = run(cliPath, [
       'openapi', 'generate-policy', '--input', openApiPath, '--workspace-root', installDir,
       '--profile', 'balanced', '--out', 'openapi.candidate.yml',
     ], { cwd: installDir });
     assert.ok(fs.existsSync(path.join(installDir, 'openapi.candidate.yml')));
     assert.ok(fs.existsSync(path.join(installDir, 'openapi.candidate.meta.json')));
+    const metadata = JSON.parse(fs.readFileSync(path.join(installDir, 'openapi.candidate.meta.json'), 'utf8'));
+    assert.ok(preview.includes('Review only') && preview.includes(`Omitted: ${metadata.omittedRecommendations.length}`)
+      && preview.includes(`Capability findings: ${metadata.capabilityFindings.length}`));
     assertInstalledContents(installedRoot);
     assertSchemaHints(installedRoot);
 

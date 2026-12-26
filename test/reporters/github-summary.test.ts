@@ -80,7 +80,7 @@ describe('GitHub Step Summary reporter', () => {
     expect(summary).toContain('| New / removed routes | 1 |');
     expect(summary).toContain('| Extra / blocked methods | 1 |');
     expect(summary).toContain('| Authentication / authorization drift | 1 |');
-    expect(summary).toContain('| Limit / header / content-type drift | 2 |');
+    expect(summary).toContain('| Limits / misconfiguration | 2 |');
     expect(summary).toContain('**Coverage warning:** 1 comparison(s) omitted or unknown.');
     expect(summary).toContain('`GET /admin`');
     expect(summary).not.toMatch(/raw-secret|token=|cookie=/i);
@@ -109,8 +109,12 @@ describe('GitHub Step Summary reporter', () => {
     };
     expect(renderContractDiffGitHubSummary(warningsOnly, { failOn: 'warning' }))
       .toContain('**Gate: failing**');
-    expect(renderContractDiffGitHubSummary(input, { failOn: 'never' }))
-      .toContain('**Gate: passing**');
+    expect(renderContractDiffGitHubSummary(warningsOnly, { failOn: 'error' })).toContain('**Gate: passing**');
+    const preview = renderContractDiffGitHubSummary(input, { failOn: 'never' });
+    expect(preview).toContain('**Gate: report only**');
+    expect(preview).not.toContain('**Gate: passing**');
+    expect(preview).toContain('**Coverage warning:**');
+    expect(preview).toContain('| 2 | 4 | 7 | 1 | 1 |');
   });
 
   test('omits the coverage warning when every comparison ran', () => {

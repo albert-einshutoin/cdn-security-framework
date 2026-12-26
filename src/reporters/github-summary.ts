@@ -31,9 +31,11 @@ export function renderContractDiffGitHubSummary(
   const lines = [
     '# CDN Security Contract Diff',
     '',
-    contractDiffExitCode(report, options.failOn ?? 'error') === 1
-      ? `**Gate: failing** (findings crossed the ${options.failOn ?? 'error'} threshold)`
-      : '**Gate: passing**',
+    options.failOn === 'never'
+      ? '**Gate: report only** (`--fail-on never` disables the finding threshold)'
+      : contractDiffExitCode(report, options.failOn ?? 'error') === 1
+        ? `**Gate: failing** (findings crossed the ${options.failOn ?? 'error'} threshold)`
+        : '**Gate: passing**',
     ...(report.omittedComparisons.length > 0
       ? [`**Coverage warning:** ${report.omittedComparisons.length} comparison(s) omitted or unknown.`]
       : []),
@@ -49,7 +51,7 @@ export function renderContractDiffGitHubSummary(
     `| New / removed routes | ${categories.inventory} |`,
     `| Extra / blocked methods | ${categories.exposure} |`,
     `| Authentication / authorization drift | ${categories.authentication + categories.authorization} |`,
-    `| Limit / header / content-type drift | ${categories['resource-limit'] + categories.misconfiguration} |`,
+    `| Limits / misconfiguration | ${categories['resource-limit'] + categories.misconfiguration} |`,
     '',
     '## Top findings',
     '',

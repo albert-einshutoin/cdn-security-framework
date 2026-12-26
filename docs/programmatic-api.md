@@ -21,7 +21,7 @@ The CLI (`bin/cli.js`) now delegates to these same functions. If a bug shows up 
 
 ## Package contract and stability
 
-The machine-readable [package/API manifest](api-manifest.json) is the source for
+`npm run build:ts` generates `docs/api-manifest.json` from the [source manifest](https://github.com/albert-einshutoin/cdn-security-framework/blob/main/src/api-manifest.json) and the version in `package.json`. This file lists the
 entrypoint, declaration, schema, bin, and required-example inventory. Existing
 root/phase APIs and the CLI are **stable**. Contract, OpenAPI, and recommendation
 entrypoints are **stable additive** surfaces. The `source-analysis` and

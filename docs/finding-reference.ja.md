@@ -65,6 +65,7 @@ OpenAPIやSourceのIdentityを書き換えず、Regex/Templateの対応範囲や
 | `SC-REQUEST-001` | Info | OpenAPI必須HeaderをEdgeで必須化していない。 |
 | `SC-REQUEST-002` | Error、Monitorまたは条件付きCORSプリフライトではWarning | 完全なOpenAPI Parameter ContractにないHeaderをEdgeが要求する。Runtime Defaultも実効値に含む。 |
 | `SC-REQUEST-003` | Info | OpenAPIはRequest Content Typeを宣言するが、現行Policy SchemaにはEdge Content-Type Allowlistがない。 |
+| `SC-REQUEST-004` | Warning | `routes[].request.allow_methods` は AWS / Cloudflare のどちらでも無効。設定したルートと全体設定のポインターを確認し、オリジンで必要な制約を検証してから無効な項目を外す。この警告は例外不可。 |
 | `SC-GOV-001` | Error | 期限切れExceptionが残っている。Findingは抑制しない。 |
 | `SC-GOV-002` | Warning | 有効期限内のExceptionが現在のFindingに一致しない。 |
 | `SC-GOV-003` | Warning | 1件のFindingに複数Exceptionが一致し、最も限定的な1件だけを適用した。 |

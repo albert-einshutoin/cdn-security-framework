@@ -93,12 +93,34 @@ flowchart LR
 
 ## 6. Review cadence and release gates
 
-1. Entry / evidence review: [#541](https://github.com/albert-einshutoin/cdn-security-framework/issues/541).
-2. Current candidate audits: [#887](https://github.com/albert-einshutoin/cdn-security-framework/issues/887), [#889](https://github.com/albert-einshutoin/cdn-security-framework/issues/889), [#891](https://github.com/albert-einshutoin/cdn-security-framework/issues/891), [#890](https://github.com/albert-einshutoin/cdn-security-framework/issues/890), [#1024](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024).
-3. Midpoint / implementation-status review: [#542](https://github.com/albert-einshutoin/cdn-security-framework/issues/542).
-4. RC GO/NO-GO: [#895](https://github.com/albert-einshutoin/cdn-security-framework/issues/895).
-5. Version change / release preparation / separately approved publication: [#571](https://github.com/albert-einshutoin/cdn-security-framework/issues/571).
-6. Post-release outcome review: [#545](https://github.com/albert-einshutoin/cdn-security-framework/issues/545).
+### Scope of 2.0.0
+
+API developers should be able to inspect a local OpenAPI 3.0/3.1 specification, generate a candidate without changing the active Policy, and review differences between declared operations and what the Policy allows. Builds cover the supported subset for AWS and Cloudflare.
+
+| Review order before RC selection | What a user should be able to verify | Evidence |
+| --- | --- | --- |
+| 1. Diagnostics and CI decisions | Trace the affected route and method to evidence and a suggested fix. Distinguish global `request.allow_methods` from per-route constraints and identify gaps in coverage. An exit code of 0 with `--fail-on never` gives no assurance of safety. | #890 / #1024 |
+| 2. Candidate review and remediation | Review the candidate and omissions in `.meta.json` before choosing a fix or a time-limited exception. Preserve the original inputs. Check counts and suppression handling across text, JSON, SARIF and GitHub Summary. | #890 / #1024 |
+| 3. Onboarding and migration | Try the examples in a clean environment using the English and Japanese guides and check both targets' limits. Match package versions to the guides, back up schema 1, migrate to schema 2 and rehearse an isolated rollback to 1.4.0. | #890 / #1024 / #542 |
+
+New per-route method enforcement, automatic application, new CDNs, additional CVE coverage and guarantees about live cloud behavior are outside this release. Experimental features in section 3 retain that status. See [#531](https://github.com/albert-einshutoin/cdn-security-framework/issues/531) for the standard source-aware CLI and [#539](https://github.com/albert-einshutoin/cdn-security-framework/issues/539) for editor integration.
+
+### First-use evaluation (H01) and acceptance
+
+Run the English and Japanese walkthroughs with human evaluators on the same RC. Exclude dependency preparation from timing. For each language, record time from a clean install to the first useful finding, the evaluator's explanation of the rule, route and evidence, any assistance, total time to the local summary and the result against the ten-minute goal. Automated tests and AI walkthroughs are supplementary evidence only.
+
+- Reserve `evaluatorClass=novice` for a measured run by a novice who did not implement the candidate.
+- Record a measured run by the owner or an implementer as `evaluatorClass=maintainer` per [PR #1182](https://github.com/albert-einshutoin/cdn-security-framework/pull/1182). The verifier accepts this value. Novice comprehension and the ten-minute novice goal remain unverified.
+
+**2.0.0 acceptance decision (2026-12-26)** — The owner performs both timed walkthroughs and records them as `maintainer`. Use this decision to reconcile the earlier novice requirement in [#529](https://github.com/albert-einshutoin/cdn-security-framework/issues/529), [#890](https://github.com/albert-einshutoin/cdn-security-framework/issues/890), [#1024](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024), [#542](https://github.com/albert-einshutoin/cdn-security-framework/issues/542) and [#895](https://github.com/albert-einshutoin/cdn-security-framework/issues/895). Track novice understanding and the ten-minute goal after publication in [#545](https://github.com/albert-einshutoin/cdn-security-framework/issues/545). Independent technical audits may proceed. Final completion of #890, #1024 and #542 and RC GO must wait for both observations.
+
+### From candidate selection to follow-up
+
+1. **Identify the RC.** Carry forward the checks from [#541](https://github.com/albert-einshutoin/cdn-security-framework/issues/541). After fixes land, record the successful main push run and attempt, source, harness, tree and SHA-256 hashes of the tgz and consumer lock in #1024. Match the audits in [#887](https://github.com/albert-einshutoin/cdn-security-framework/issues/887), [#889](https://github.com/albert-einshutoin/cdn-security-framework/issues/889) and [#891](https://github.com/albert-einshutoin/cdn-security-framework/issues/891), the automated checks in #890 and H01 to this candidate.
+2. **Decide whether to prepare the release.** The owner records the exact RC and rationale in #895. GO requires completion of #1024, a PASS on #542, zero open pre-release P0 or P1 items in #529 and verification of required checks and branch protection. If a stop condition in #895 applies, fix the blocker or narrow the scope and reassess. Any remaining limitation must preserve the primary journey and product, security and compatibility requirements, require no unsafe workaround and appear in the docs and release notes with a tracked follow-up.
+3. **Check the final version.** After GO, limit [#571](https://github.com/albert-einshutoin/cdn-security-framework/issues/571) to changing the version from 2.0.0-rc.0 to 2.0.0 in `package.json` and `package-lock.json` and updating `CHANGELOG.md` and `CHANGELOG.ja.md`. Any change beyond those permitted edits requires a new RC and a review of what to reassess.
+4. **Approve publication separately.** After the final main push succeeds, the owner links both candidate identities, the EN and JA assessments and the final diff assessment in `CSF_H01_ASSESSED_V1` on #890 and records `CSF_RELEASE_APPROVAL_V1` on #895. Follow the [publication procedure](./supply-chain.md) and stop before tagging if any prerequisite is unmet.
+5. **Check outcomes.** Verify the npm version, integrity and provenance and test the CLI and API after a clean install in #571. Then measure onboarding time, CI adoption, retention, false positives and migration problems in #545 to inform the entry decision for #531.
 
 [#1013](https://github.com/albert-einshutoin/cdn-security-framework/issues/1013) Decision A adopted major reclassification. Stable v1.5.0 NO-GO ([#544](https://github.com/albert-einshutoin/cdn-security-framework/issues/544)) and old audit [#555](https://github.com/albert-einshutoin/cdn-security-framework/issues/555) remain historical evidence, not acceptance of the new candidate. #895 GO, #571 version changes/release PR, tag/npm publication, and Issue close are separate states. Schema2 on main alone does not mean ready to publish.
 

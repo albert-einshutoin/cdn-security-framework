@@ -75,6 +75,14 @@ This only stores the artifact; automatic Code Scanning upload is outside this co
 
 ---
 
+### Review a method mismatch
+
+- For `SC-EXPOSURE-001`, check `actual.extraMethods` against the operations on this path. Removing POST globally can break another API.
+- For `SC-EXPOSURE-002`, the method filter rejects a declared operation. Monitor mode records the rejection it would make. Review other routes and CORS preflight before expanding the global list.
+- `SC-REQUEST-004` identifies an ineffective route-level `request.allow_methods`. Lint and build warn. `capabilities --policy policy/security.yml --target all --json` reports `unsupported` for both targets. Verify per-path restrictions at the origin and see the [exception requirements](finding-exceptions.md).
+
+With `--fail-on never`, GitHub Summary shows **Gate: report only**. Review errors and coverage gaps. Choose `--fail-on error` or `warning` for CI decisions.
+
 ## `openapi inspect`
 
 ```bash

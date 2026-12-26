@@ -4,6 +4,8 @@
 
 ## 公開済みと候補の契約
 
+移行前に `routes[].request.allow_methods` を検索してください。移行はこの値を保持します。AWS と Cloudflare のメソッド判定は全体の `request.allow_methods` を使います。`SC-REQUEST-004` が出たら、該当ルートで許可・拒否の両方をオリジンで確認し、他のルートへの影響を調べます。設定を全体に機械的に移すと、別の API の許可範囲まで変わります。
+
 公開済み`cdn-security-framework@1.4.0`はPolicy **version 1**です。未公開main package **2.0.0-rc.0**はPolicy **version 2**を要求し、packageとPolicyのversionは別契約です。[独立した候補照合](quickstart.ja.md#1-未公開schema2候補を空のconsumerへ導入)でmain runのsource/harness/tree/run/attemptとZIP/tgz/consumer lockの実bytesを確認して導入します。正式2.0.0公開やRC GO承認を意味しません。
 
 coreのlint/build/API、継承する各Policy文書、init/guided、profiles/archetypes、OpenAPI candidateはv2のみを扱い、v1を暗黙変換しません。Finding、Security IR、inspection、report、exceptionのschema versionは別契約で変更しません。

@@ -1845,7 +1845,8 @@ test('CLI authoring DX: diff --semantic surfaces posture drift', () => {
     assert.strictEqual(invalidTarget.status, 1);
     assert.ok(/Invalid --target/.test(invalidTarget.stderr));
 
-    fs.writeFileSync(ctx.policyPath, DIFF_SEMANTIC_CANDIDATE, 'utf8');
+    // The global method list applies even if the candidate changes a route's ignored list.
+    fs.writeFileSync(ctx.policyPath, DIFF_SEMANTIC_CANDIDATE.replace('allow_methods: [GET]', 'allow_methods: [PUT]'), 'utf8');
     const semanticDrift: any = spawnSync(process.execPath, [
       cli, 'diff',
       '--semantic',
@@ -1869,6 +1870,41 @@ test('CLI authoring DX: diff --semantic surfaces posture drift', () => {
     assert.ok(report.findings.some((finding: any) => finding.id === 'firewall.waf.managed_rules.removed.awsmanagedrulesipreputationlist'));
     assert.ok(report.findings.some((finding: any) => finding.id === 'capability.aws.request.graphql_guard.added'));
     assert.ok(report.findings.some((finding: any) => finding.id === 'routes.auth_gate.changed.account|/account|GET'));
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test('semantic diff tracks repeated route gates independently of ignored method lists', () => {
+  const ctx = tmpProject(DIFF_SEMANTIC_BASELINE);
+  const baseline = path.join(ctx.tmp, 'policy', 'before.json');
+  const route = (method: string, auth: boolean, prefix = '/account') => ({
+    name: 'account', match: { path_prefixes: [prefix] }, request: { allow_methods: [method] },
+    ...(auth ? { auth_gate: { type: 'static_token', header: 'x-edge-token', token_env: 'EDGE_ADMIN_TOKEN' } } : {}),
+  });
+  const policy = (...routes: ReturnType<typeof route>[]) => JSON.stringify({
+    version: 2, request: { allow_methods: ['GET', 'POST'] }, response_headers: {},
+    routes: [...routes, route('GET', true, '/other')],
+  });
+  try {
+    fs.writeFileSync(baseline, policy(route('GET', false), route('POST', true)));
+    for (const target of ['aws', 'cloudflare']) {
+      for (const remove of [false, true]) {
+        fs.writeFileSync(ctx.policyPath, remove
+          ? policy(route('POST', false)) : policy(route('PUT', true), route('GET', false)));
+        const result = require('child_process').spawnSync(process.execPath, [
+          path.join(repoRoot, 'bin', 'cli.js'), 'diff', '--semantic', '--json',
+          '--baseline', baseline, '--policy', ctx.policyPath, '--target', target,
+        ], { cwd: ctx.tmp, encoding: 'utf8' });
+        assert.strictEqual(result.status, remove ? 1 : 0, result.stderr);
+        const findings = JSON.parse(result.stdout).findings;
+        assert.strictEqual(findings.length, remove ? 1 : 0);
+        if (remove) {
+          assert.strictEqual(findings[0].id, 'routes.auth_gate.changed.account|/account|POST');
+          assert.strictEqual(findings[0].severity, 'high');
+        }
+      }
+    }
   } finally {
     ctx.cleanup();
   }

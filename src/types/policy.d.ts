@@ -204,6 +204,9 @@ export interface CDNSecurityFrameworkPolicy {
       cache_control?: string;
     };
     request?: {
+      /**
+       * Unsupported on AWS and Cloudflare. Only the global request.allow_methods filter applies. Enforce per-route restrictions at the origin.
+       */
       allow_methods?: string[];
     };
   }[];
