@@ -69,7 +69,11 @@ If you see an attestation mismatch, a missing attestation on a release tag, or a
 
 ## For Maintainers
 
+The coverage tool uses `test-exclude@8.0.0`, whose dependency ranges exclude the corrected versions of `glob` and `minimatch`. The npm overrides apply only under this development dependency. Remove them once the upstream ranges admit the fixes. Check `npm audit`, the files selected by the coverage globs and `npm run test:coverage` when updating.
+
 ### Prepare the 2.0 candidate before publication
+
+For 2.0.0, the owner runs both timed walkthroughs on the same RC and records `maintainer`. The [release criteria](ROADMAP.md) defer novice comprehension and timing to #545. Automated checks cannot supply either human observation.
 
 The release gates are [#890 (human onboarding)](https://github.com/albert-einshutoin/cdn-security-framework/issues/890), [#1024 (technical audit)](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024), [#542 (status review)](https://github.com/albert-einshutoin/cdn-security-framework/issues/542), [#895 (GO decision)](https://github.com/albert-einshutoin/cdn-security-framework/issues/895), and [#571 (versioned release)](https://github.com/albert-einshutoin/cdn-security-framework/issues/571).
 

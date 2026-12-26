@@ -69,7 +69,11 @@ npm install cdn-security-framework@1.0.0 --save-exact
 
 ## メンテナ向け
 
+カバレッジ計測に使う `test-exclude@8.0.0` の依存範囲では、修正済みの `glob` と `minimatch` を選べません。npm の overrides はこの開発依存の配下だけに適用します。上流の依存範囲が修正版に対応したら固定を外し、`npm audit`、計測対象ファイルの一致、`npm run test:coverage` を確認します。
+
 ### 公開前の2.0候補準備
+
+2.0.0 ではオーナー本人が同じ RC で日英の手順を実測し、`maintainer` と記録します。[公開条件](ROADMAP.ja.md)に従い、初学者の理解度と所要時間は #545 で追跡します。自動テストの結果を人の実測値に転用しません。
 
 リリース条件の正本は、[#890（人間の導入評価）](https://github.com/albert-einshutoin/cdn-security-framework/issues/890)、[#1024（技術監査）](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024)、[#542（状態整合レビュー）](https://github.com/albert-einshutoin/cdn-security-framework/issues/542)、[#895（GO判断）](https://github.com/albert-einshutoin/cdn-security-framework/issues/895)、[#571（version付きリリース）](https://github.com/albert-einshutoin/cdn-security-framework/issues/571)です。
 
