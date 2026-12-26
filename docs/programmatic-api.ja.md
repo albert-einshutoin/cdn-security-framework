@@ -21,7 +21,7 @@ CLI（`bin/cli.js`）もこれらの関数に委譲しています。CLI で再�
 
 ## Package contract と stability
 
-機械可読な [Package/API manifest](api-manifest.json) が entrypoint、declaration、schema、
+`npm run build:ts` は [マニフェスト原本](https://github.com/albert-einshutoin/cdn-security-framework/blob/main/src/api-manifest.json) と `package.json` の版から配布用 `docs/api-manifest.json` を生成します。このファイルが entrypoint、declaration、schema、
 bin、必須 example の inventory の正本です。既存の root / phase API と CLI は **stable**、
 Contract / OpenAPI / recommendation entrypoint は **stable additive** です。
 `source-analysis` と `source/nestjs` は **experimental** で、minor release で変更される

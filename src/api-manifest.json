@@ -1,6 +1,5 @@
 {
   "schemaVersion": 1,
-  "packageVersion": "2.0.0-rc.0",
   "packageVersionSource": "package.json",
   "entrypoints": {
     ".": {

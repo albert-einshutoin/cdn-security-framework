@@ -20,3 +20,10 @@ if (currentMode !== executableMode) {
 // to the path referenced by the generated public declarations.
 fs.mkdirSync(path.dirname(policyTypesPath), { recursive: true });
 fs.copyFileSync(path.join(repoRoot, 'src', 'types', 'policy.d.ts'), policyTypesPath);
+
+// The final release diff permits only version fields and the two changelogs.
+// Materialize the public manifest before packing, including npm pack --ignore-scripts.
+const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'src', 'api-manifest.json'), 'utf8'));
+const { version } = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+fs.writeFileSync(path.join(repoRoot, 'docs', 'api-manifest.json'),
+  JSON.stringify({ ...manifest, packageVersion: version }, null, 2) + '\n');

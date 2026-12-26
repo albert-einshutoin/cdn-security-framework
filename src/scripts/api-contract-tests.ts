@@ -118,6 +118,9 @@ test('machine-readable package manifest matches exports, files, schemas, and bin
   assert.strictEqual(manifest.schemaVersion, 1);
   assert.strictEqual(manifest.packageVersion, pkg.version);
   assert.strictEqual(manifest.packageVersionSource, 'package.json');
+  const source = require(path.join(repoRoot, 'src', 'api-manifest.json'));
+  assert.ok(!Object.hasOwn(source, 'packageVersion'), 'package.json owns the release version');
+  assert.deepStrictEqual(manifest, { ...source, packageVersion: pkg.version });
 
   const manifestEntrypoints = Object.keys(manifest.entrypoints).sort();
   const exportEntrypoints = Object.keys(pkg.exports)
