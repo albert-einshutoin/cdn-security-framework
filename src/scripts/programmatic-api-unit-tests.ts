@@ -1875,6 +1875,41 @@ test('CLI authoring DX: diff --semantic surfaces posture drift', () => {
   }
 });
 
+test('semantic diff tracks repeated route gates independently of ignored method lists', () => {
+  const ctx = tmpProject(DIFF_SEMANTIC_BASELINE);
+  const baseline = path.join(ctx.tmp, 'policy', 'before.json');
+  const route = (method: string, auth: boolean, prefix = '/account') => ({
+    name: 'account', match: { path_prefixes: [prefix] }, request: { allow_methods: [method] },
+    ...(auth ? { auth_gate: { type: 'static_token', header: 'x-edge-token', token_env: 'EDGE_ADMIN_TOKEN' } } : {}),
+  });
+  const policy = (...routes: ReturnType<typeof route>[]) => JSON.stringify({
+    version: 2, request: { allow_methods: ['GET', 'POST'] }, response_headers: {},
+    routes: [...routes, route('GET', true, '/other')],
+  });
+  try {
+    fs.writeFileSync(baseline, policy(route('GET', false), route('POST', true)));
+    for (const target of ['aws', 'cloudflare']) {
+      for (const remove of [false, true]) {
+        fs.writeFileSync(ctx.policyPath, remove
+          ? policy(route('POST', false)) : policy(route('PUT', true), route('GET', false)));
+        const result = require('child_process').spawnSync(process.execPath, [
+          path.join(repoRoot, 'bin', 'cli.js'), 'diff', '--semantic', '--json',
+          '--baseline', baseline, '--policy', ctx.policyPath, '--target', target,
+        ], { cwd: ctx.tmp, encoding: 'utf8' });
+        assert.strictEqual(result.status, remove ? 1 : 0, result.stderr);
+        const findings = JSON.parse(result.stdout).findings;
+        assert.strictEqual(findings.length, remove ? 1 : 0);
+        if (remove) {
+          assert.strictEqual(findings[0].id, 'routes.auth_gate.changed.account|/account|POST');
+          assert.strictEqual(findings[0].severity, 'high');
+        }
+      }
+    }
+  } finally {
+    ctx.cleanup();
+  }
+});
+
 test('guided Cloudflare init requires an explicit Business prerequisite before writing', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'guided-no-plan-'));
   try {

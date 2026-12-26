@@ -377,8 +377,7 @@ function routePrefixSummary(route: any): string[] {
 }
 
 function routeAuthSummary(route: any): string {
-  const authGate = route && route.auth_gate ? route.auth_gate : {};
-  return authGate && authGate.type ? authGate.type : 'none';
+  return route?.auth_gate ? route.auth_gate.type || 'static_token' : 'none';
 }
 
 function renderPolicyVisualization(policyPath: string, target: CapabilityDeployTarget, options?: { format?: 'mermaid' | 'html' }) {
@@ -759,8 +758,7 @@ function explainPolicy(policy: any): string[] {
   lines.push(`Routes: ${routes.length}`);
   for (const route of routes) {
     const prefixes = (((route || {}).match || {}).path_prefixes || []).join(', ') || '(no path prefixes)';
-    const gate = (route || {}).auth_gate || {};
-    lines.push(`- ${route.name || 'unnamed'}: ${prefixes}; auth=${gate.type || 'none'}`);
+    lines.push(`- ${route.name || 'unnamed'}: ${prefixes}; auth=${routeAuthSummary(route)}`);
   }
   if (waf.rate_limit || Array.isArray(waf.managed_rules) || Array.isArray(waf.rate_limit_rules)) {
     const managed = Array.isArray(waf.managed_rules) ? waf.managed_rules.length : 0;
@@ -874,17 +872,17 @@ function collectAuthGates(policy: any): RouteAuthMap {
   const occurrences = new Map<string, number>();
   for (let i = 0; i < routes.length; i += 1) {
     const route = routes[i];
-    const gate = route && route.auth_gate;
+    if (!route?.auth_gate) continue;
     const name = typeof route?.name === 'string' ? route.name : `route-${i}`;
     const prefixes = asStringArray(route?.match?.path_prefixes);
-    // Match repeated rules in policy order. An ignored method edit must not hide
-    // an auth change. Preserve the baseline signature in existing finding IDs.
-    const key = JSON.stringify([name, prefixes]);
+    // The compiler collects only gates, in order. Ungated siblings, route names
+    // and ignored method lists cannot select a gate or change its position.
+    const key = JSON.stringify(prefixes);
     const occurrence = occurrences.get(key) ?? 0;
     occurrences.set(key, occurrence + 1);
     const methods = asStringArray(route?.request?.allow_methods).join('|') || '<all-methods>';
     map.set(`${key}:${occurrence}`, {
-      type: gate && typeof gate.type === 'string' ? gate.type : 'none',
+      type: routeAuthSummary(route),
       signature: `${name}|${prefixes.join('|') || '<no-path-prefixes>'}|${methods}`,
     });
   }
@@ -1191,10 +1189,13 @@ function compareSecurityPostureFindings(
 
   const baseAuthBySignature = collectAuthGates(baseline);
   const candidateAuthBySignature = collectAuthGates(candidate);
-  for (const [key, { signature, type: baseType }] of baseAuthBySignature) {
-    const candidateType = candidateAuthBySignature.get(key)?.type;
-    if (candidateType === undefined) continue;
+  for (const key of new Set([...baseAuthBySignature.keys(), ...candidateAuthBySignature.keys()])) {
+    const before = baseAuthBySignature.get(key);
+    const after = candidateAuthBySignature.get(key);
+    const baseType = before?.type ?? 'none';
+    const candidateType = after?.type ?? 'none';
     if (baseType === candidateType) continue;
+    const signature = (before ?? after)!.signature;
     const isRegression = baseType !== 'none' && candidateType === 'none';
     buildPolicyFinding(findings, {
       id: `routes.auth_gate.changed.${signature}`,
@@ -1205,7 +1206,7 @@ function compareSecurityPostureFindings(
       after: candidateType,
       impact: isRegression
         ? 'Authentication gate removal can expose protected routes to unauthorized traffic.'
-        : 'Auth gate strengthening can reduce unauthenticated access.',
+        : 'Review the changed authentication requirements for this route.',
     });
   }
 
