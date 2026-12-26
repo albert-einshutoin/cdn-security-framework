@@ -5,7 +5,7 @@ on:
     types: [opened, synchronize]
 permissions: {}
 env:
-  CONDITION: 'failure'
+  CONDITION: 'cancellation'
 
 # Synthetic signals only. This history has no product files or common ancestor with main.
 jobs:
@@ -105,6 +105,7 @@ jobs:
     steps:
       - run: echo 'Synthetic comparison'
   contract-diff:
+    needs: [package-acceptance, pr-impact-comparison]
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
