@@ -1,7 +1,9 @@
 import { assertSupportedNode } from '../lib/node-engine';
+// Reject direct execution before a dependency can throw its API-mode error.
+assertSupportedNode(require.main === module);
+
 import type { DoctorOptions, DoctorResult } from '../lib';
 import { prepareReadinessOutput, ReadinessOutputError, writeReadinessOutput } from '../bin/readiness-output';
-assertSupportedNode(require.main === module);
 
 /**
  * cli-doctor.js
