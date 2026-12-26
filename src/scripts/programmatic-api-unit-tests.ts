@@ -1845,7 +1845,8 @@ test('CLI authoring DX: diff --semantic surfaces posture drift', () => {
     assert.strictEqual(invalidTarget.status, 1);
     assert.ok(/Invalid --target/.test(invalidTarget.stderr));
 
-    fs.writeFileSync(ctx.policyPath, DIFF_SEMANTIC_CANDIDATE, 'utf8');
+    // The global method list applies even if the candidate changes a route's ignored list.
+    fs.writeFileSync(ctx.policyPath, DIFF_SEMANTIC_CANDIDATE.replace('allow_methods: [GET]', 'allow_methods: [PUT]'), 'utf8');
     const semanticDrift: any = spawnSync(process.execPath, [
       cli, 'diff',
       '--semantic',

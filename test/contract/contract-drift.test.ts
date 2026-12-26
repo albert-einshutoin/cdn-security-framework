@@ -98,6 +98,25 @@ function input(
 }
 
 describe('OpenAPI and Policy contract drift', () => {
+  test.each(['aws', 'cloudflare'] as const)('%s diagnoses ignored route lists without hiding global exposure', (target) => {
+    const declared = contract([operation('GET', '/items'), operation('POST', '/orders')]);
+    const findings = comparePathMethodContracts(input(declared, policy({
+      request: { allow_methods: ['GET', 'POST'] },
+      routes: [
+        { name: 'items', match: { path_prefixes: ['/items'] }, request: { allow_methods: ['GET'] } },
+        { name: 'orders', match: { path_prefixes: ['/orders'] }, request: { allow_methods: [] } },
+      ],
+    }), target));
+    const warnings = findings.filter(f => f.ruleId === 'SC-REQUEST-004');
+    expect(warnings).toHaveLength(2);
+    for (const index of [0, 1]) {
+      expect(warnings.find(f => f.evidence.some(e => e.pointer === `/routes/${index}/request/allow_methods`)))
+        .toMatchObject({ severity: 'warning', actual: { methodSource: 'global' }, remediation: { safeAutoFix: false } });
+    }
+    expect(findings.find(f => f.ruleId === 'SC-EXPOSURE-001' && f.route?.path === '/items'))
+      .toMatchObject({ actual: { extraMethods: ['POST'] }, remediation: { summary: expect.stringContaining('other routes') } });
+  });
+
   test('rejects absent or non-boolean case settings at the comparison boundary', () => {
     for (const value of [undefined, 'true', 1]) {
       const comparison = input(contract([operation('GET', '/health')]), policy());

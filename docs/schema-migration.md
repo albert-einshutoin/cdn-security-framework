@@ -4,6 +4,8 @@
 
 ## Published and candidate contracts
 
+Check for `routes[].request.allow_methods` before migrating. Migration preserves the value. Both targets use the global `request.allow_methods` filter. For `SC-REQUEST-004`, verify both allowed and rejected requests at the origin and check other routes. Moving the list to the global setting can change access for unrelated APIs.
+
 Published `cdn-security-framework@1.4.0` uses Policy **version 1**. The unpublished main package **2.0.0-rc.0** requires Policy **version 2**. Package and Policy versions are separate. Install the main-run candidate using the [independent handoff verification](quickstart.md#1-install-the-unpublished-schema2-candidate-in-an-empty-consumer): source/harness/tree/run/attempt and actual ZIP/tgz/consumer-lock bytes identify it. This does not mean stable 2.0.0 is published or RC GO is approved.
 
 Core lint/build/API, each inherited policy document, init/guided, profiles/archetypes and OpenAPI candidates require v2. They do not silently migrate v1. Finding, Security IR, inspection, report and exception schema versions are independent and unchanged.

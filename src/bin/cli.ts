@@ -14,7 +14,7 @@ const path = require('path');
 const fs = require('fs');
 
 const pkgRoot = path.resolve(__dirname, '..');
-const { defaultPolicyPath } = require(path.join(pkgRoot, 'scripts', 'lib', 'policy-io.js'));
+const { defaultPolicyPath, routeMethodWarnings } = require(path.join(pkgRoot, 'scripts', 'lib', 'policy-io.js'));
 const { errorMessage } = require(path.join(pkgRoot, 'scripts', 'lib', 'errors.js'));
 const { getAwsAuthGateUnsupportedReason } = require(path.join(pkgRoot, 'scripts', 'lib', 'auth-gate-validation.js'));
 
@@ -376,12 +376,6 @@ function routePrefixSummary(route: any): string[] {
   return Array.isArray(match.path_prefixes) ? match.path_prefixes : ['/'];
 }
 
-function routeMethodsSummary(route: any): string[] {
-  const request = route && route.request ? route.request : {};
-  if (Array.isArray(request.allow_methods) && request.allow_methods.length > 0) return request.allow_methods;
-  return [];
-}
-
 function routeAuthSummary(route: any): string {
   const authGate = route && route.auth_gate ? route.auth_gate : {};
   return authGate && authGate.type ? authGate.type : 'none';
@@ -415,9 +409,8 @@ function renderPolicyVisualization(policyPath: string, target: CapabilityDeployT
       const routeNode = `route_${idx}`;
       const routeName = route && route.name ? route.name : `route-${idx}`;
       const prefixes = routePrefixSummary(route).map((value: string) => `"${escapeMermaidLabel(String(value))}"`).join(', ');
-      const methods = routeMethodsSummary(route).map((value: string) => `"${escapeMermaidLabel(String(value))}"`).join(', ');
       const authType = routeAuthSummary(route);
-      const methodSuffix = methods ? ` methods=${methods}` : '';
+      const methodSuffix = route?.request?.allow_methods === undefined ? '' : ' | route methods unsupported';
       lines.push(`    ${routeNode}[\"${escapeMermaidLabel(`${routeName}${methodSuffix} | auth=${authType} | paths=${prefixes}`)}\"]`);
       lines.push(`    edge --> ${routeNode}`);
     });
@@ -667,9 +660,7 @@ function renderGuidedPolicy(opts: {
     }
     lines.push(
       '    response:',
-      '      cache_control: "no-store"',
-      '    request:',
-      `      allow_methods: ${yamlInlineArray(allowMethods)}`
+      '      cache_control: "no-store"'
     );
   }
 
@@ -875,22 +866,27 @@ function cspRiskScore(csp: string): number {
   return score;
 }
 
-type RouteAuthMap = Map<string, string>;
-
-function routeSignature(route: any, index: number): string {
-  const routeName = typeof route?.name === 'string' ? route.name : `route-${index}`;
-  const prefixes = asStringArray(route?.match?.path_prefixes).join('|') || '<no-path-prefixes>';
-  const methods = asStringArray(route?.request?.allow_methods).join('|') || '<all-methods>';
-  return `${routeName}|${prefixes}|${methods}`;
-}
+type RouteAuthMap = Map<string, { type: string; signature: string }>;
 
 function collectAuthGates(policy: any): RouteAuthMap {
   const routes = Array.isArray(policy?.routes) ? policy.routes : [];
-  const map = new Map<string, string>();
+  const map: RouteAuthMap = new Map();
+  const occurrences = new Map<string, number>();
   for (let i = 0; i < routes.length; i += 1) {
     const route = routes[i];
     const gate = route && route.auth_gate;
-    map.set(routeSignature(route, i), gate && typeof gate.type === 'string' ? gate.type : 'none');
+    const name = typeof route?.name === 'string' ? route.name : `route-${i}`;
+    const prefixes = asStringArray(route?.match?.path_prefixes);
+    // Match repeated rules in policy order. An ignored method edit must not hide
+    // an auth change. Preserve the baseline signature in existing finding IDs.
+    const key = JSON.stringify([name, prefixes]);
+    const occurrence = occurrences.get(key) ?? 0;
+    occurrences.set(key, occurrence + 1);
+    const methods = asStringArray(route?.request?.allow_methods).join('|') || '<all-methods>';
+    map.set(`${key}:${occurrence}`, {
+      type: gate && typeof gate.type === 'string' ? gate.type : 'none',
+      signature: `${name}|${prefixes.join('|') || '<no-path-prefixes>'}|${methods}`,
+    });
   }
   return map;
 }
@@ -1195,8 +1191,8 @@ function compareSecurityPostureFindings(
 
   const baseAuthBySignature = collectAuthGates(baseline);
   const candidateAuthBySignature = collectAuthGates(candidate);
-  for (const [signature, baseType] of baseAuthBySignature.entries()) {
-    const candidateType = candidateAuthBySignature.get(signature);
+  for (const [key, { signature, type: baseType }] of baseAuthBySignature) {
+    const candidateType = candidateAuthBySignature.get(key)?.type;
     if (candidateType === undefined) continue;
     if (baseType === candidateType) continue;
     const isRegression = baseType !== 'none' && candidateType === 'none';
@@ -1711,7 +1707,22 @@ const CAPABILITY_MATRIX: CapabilityEntry[] = [
       terraform_waf: 'unsupported',
     },
     deploySupport: { aws: 'supported', cloudflare: 'supported' },
-    notes: 'Viewer-request and Worker runtimes reject methods outside request.allow_methods.',
+    notes: 'Global method filter. Check monitor mode and CORS preflight before relying on rejection.',
+  },
+  {
+    id: 'routes.request.allow_methods',
+    category: 'Request hygiene',
+    label: 'Per-route HTTP method allowlist',
+    policyPaths: ['routes[].request.allow_methods'],
+    support: {
+      cloudfront_functions: 'unsupported',
+      lambda_edge: 'unsupported',
+      cloudflare_workers: 'unsupported',
+      terraform_waf: 'unsupported',
+    },
+    deploySupport: { aws: 'unsupported', cloudflare: 'unsupported' },
+    notes: 'Only request.allow_methods applies globally. Enforce per-route restrictions at the origin.',
+    configured: (policy) => routeMethodWarnings(policy).length > 0,
   },
   {
     id: 'request.uri_query_limits',
@@ -2086,7 +2097,7 @@ function capabilityFinding(
     target,
     status,
     detail: `${entry.label} is ${status} for target ${target}.`,
-    recommendation: recommendations[status],
+    recommendation: entry.id === 'routes.request.allow_methods' ? entry.notes : recommendations[status],
   };
 }
 

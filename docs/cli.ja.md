@@ -75,6 +75,14 @@ Code Scanningのupload権限を付与せず、GitHub Actions artifactとしてSA
 
 ---
 
+### メソッドの差分を判断する
+
+- `SC-EXPOSURE-001` はルートの宣言にないメソッドを検出します。`actual.extraMethods` を確認してください。別の API に必要な POST を全体から削除すると、その API も停止します。
+- `SC-EXPOSURE-002` は宣言した操作が拒否されることを示します。monitor では拒否予定を記録します。全体の許可を広げる前に、他のルートと CORS プリフライトを確認します。
+- `SC-REQUEST-004` はルート別の `request.allow_methods` が無効であることを示します。lint と build は警告し、`capabilities --policy policy/security.yml --target all --json` は両ターゲットを `unsupported` と報告します。パス別制限をオリジンで確認し、[例外の要件](finding-exceptions.ja.md)も参照してください。
+
+`--fail-on never` の GitHub Summary は **Gate: report only** と表示します。エラー件数と未評価範囲を確認し、CI の合否には `--fail-on error` または `warning` を選びます。
+
 ## `openapi inspect`
 
 ```bash

@@ -144,11 +144,6 @@
           ]
         },
         "methods": {
-          "configuredButNotEnforced": [
-            "GET",
-            "HEAD",
-            "POST"
-          ],
           "effective": [
             "GET",
             "HEAD",
@@ -172,13 +167,13 @@
         }
       }
     ],
-    "policyDigest": "sha256:4560948c67d638a8f5b48d9d661d1498b4b9444f62121f620cc6b99587cb04e8",
+    "policyDigest": "sha256:27eeead731a7ae3dd29c6ef39a7ed1a90965ea41489d497af690c2da5404b477",
     "provenance": [
       {
         "analyzer": "allowed-surface@1",
         "capability": "policy-projection-v1",
         "complete": true,
-        "digest": "sha256:4560948c67d638a8f5b48d9d661d1498b4b9444f62121f620cc6b99587cb04e8",
+        "digest": "sha256:27eeead731a7ae3dd29c6ef39a7ed1a90965ea41489d497af690c2da5404b477",
         "source": "policy",
         "uri": "policy/archetypes/admin-panel.yml"
       }
@@ -674,15 +669,6 @@
           ]
         },
         "methods": {
-          "configuredButNotEnforced": [
-            "DELETE",
-            "GET",
-            "HEAD",
-            "OPTIONS",
-            "PATCH",
-            "POST",
-            "PUT"
-          ],
           "effective": [
             "DELETE",
             "GET",
@@ -710,13 +696,13 @@
         }
       }
     ],
-    "policyDigest": "sha256:37fc4b86089277ae32d0da07da6fa3ee12d1ef48e923edd54781b640fc51db8d",
+    "policyDigest": "sha256:83b8aa3ff3d966d016e24ab0220af1c0c943f570e5f93cda22b8bc67a54ccf30",
     "provenance": [
       {
         "analyzer": "allowed-surface@1",
         "capability": "policy-projection-v1",
         "complete": true,
-        "digest": "sha256:37fc4b86089277ae32d0da07da6fa3ee12d1ef48e923edd54781b640fc51db8d",
+        "digest": "sha256:83b8aa3ff3d966d016e24ab0220af1c0c943f570e5f93cda22b8bc67a54ccf30",
         "source": "policy",
         "uri": "policy/archetypes/rest-api.yml"
       }
@@ -1200,11 +1186,6 @@
           ]
         },
         "methods": {
-          "configuredButNotEnforced": [
-            "GET",
-            "HEAD",
-            "POST"
-          ],
           "effective": [
             "GET",
             "HEAD",
@@ -1228,13 +1209,13 @@
         }
       }
     ],
-    "policyDigest": "sha256:ab6182ef98eba62885d4f7633af32b67bd3d8316b3fce3fe9994c9c991ce6524",
+    "policyDigest": "sha256:2a02384de3f9341bae6d1bb40290c936426117cedaa4f93c9af58adf373e8456",
     "provenance": [
       {
         "analyzer": "allowed-surface@1",
         "capability": "policy-projection-v1",
         "complete": true,
-        "digest": "sha256:ab6182ef98eba62885d4f7633af32b67bd3d8316b3fce3fe9994c9c991ce6524",
+        "digest": "sha256:2a02384de3f9341bae6d1bb40290c936426117cedaa4f93c9af58adf373e8456",
         "source": "policy",
         "uri": "policy/base.yml"
       }
@@ -1504,11 +1485,6 @@
           ]
         },
         "methods": {
-          "configuredButNotEnforced": [
-            "GET",
-            "HEAD",
-            "POST"
-          ],
           "effective": [
             "GET",
             "HEAD",
@@ -1532,13 +1508,13 @@
         }
       }
     ],
-    "policyDigest": "sha256:48a52fb1cd9444da675d49302f43f70ce51fb6351fb2f868b4d4fbd538042268",
+    "policyDigest": "sha256:6d46a037d3b5451173168efcf40e6ffcc8c89b2bb7d8281309b6ebe3731ee15c",
     "provenance": [
       {
         "analyzer": "allowed-surface@1",
         "capability": "policy-projection-v1",
         "complete": true,
-        "digest": "sha256:48a52fb1cd9444da675d49302f43f70ce51fb6351fb2f868b4d4fbd538042268",
+        "digest": "sha256:6d46a037d3b5451173168efcf40e6ffcc8c89b2bb7d8281309b6ebe3731ee15c",
         "source": "policy",
         "uri": "policy/profiles/balanced.yml"
       }
@@ -1816,15 +1792,6 @@
           ]
         },
         "methods": {
-          "configuredButNotEnforced": [
-            "DELETE",
-            "GET",
-            "HEAD",
-            "OPTIONS",
-            "PATCH",
-            "POST",
-            "PUT"
-          ],
           "effective": [
             "DELETE",
             "GET",
@@ -1852,13 +1819,13 @@
         }
       }
     ],
-    "policyDigest": "sha256:a73ce9f63123da377ee17a65b2e01eb257a4cdc9703426df1cef803294c32c5d",
+    "policyDigest": "sha256:49b56631c8dbd4732ef90f568fd8f599b7b99225f01ef13bd865cde992cf10a2",
     "provenance": [
       {
         "analyzer": "allowed-surface@1",
         "capability": "policy-projection-v1",
         "complete": true,
-        "digest": "sha256:a73ce9f63123da377ee17a65b2e01eb257a4cdc9703426df1cef803294c32c5d",
+        "digest": "sha256:49b56631c8dbd4732ef90f568fd8f599b7b99225f01ef13bd865cde992cf10a2",
         "source": "policy",
         "uri": "policy/profiles/permissive.yml"
       }
@@ -2136,11 +2103,6 @@
           ]
         },
         "methods": {
-          "configuredButNotEnforced": [
-            "GET",
-            "HEAD",
-            "POST"
-          ],
           "effective": [
             "GET",
             "HEAD",
@@ -2164,13 +2126,13 @@
         }
       }
     ],
-    "policyDigest": "sha256:a2dc16db539b21dde1bfafc96adfe1301f4f57480ecf7e2812a206c0291f3314",
+    "policyDigest": "sha256:a77e4ce8dc2140c765ff422dc2789ec8bef28b87d69f03983591b7443fa09ee9",
     "provenance": [
       {
         "analyzer": "allowed-surface@1",
         "capability": "policy-projection-v1",
         "complete": true,
-        "digest": "sha256:a2dc16db539b21dde1bfafc96adfe1301f4f57480ecf7e2812a206c0291f3314",
+        "digest": "sha256:a77e4ce8dc2140c765ff422dc2789ec8bef28b87d69f03983591b7443fa09ee9",
         "source": "policy",
         "uri": "policy/profiles/strict.yml"
       }

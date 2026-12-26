@@ -73,8 +73,6 @@ routes:
       token_env: "EDGE_ADMIN_TOKEN"
     response:
       cache_control: "no-store"
-    request:
-      allow_methods: ["GET", "HEAD", "POST"]
 
 observability:
   log_format: "json"

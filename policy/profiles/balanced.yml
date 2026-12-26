@@ -59,8 +59,6 @@ routes:
       token_env: "EDGE_ADMIN_TOKEN"   # Set via each CDN's secret management
     response:
       cache_control: "no-store"
-    request:
-      allow_methods: ["GET", "HEAD", "POST"]
 
 response_headers:
   hsts: "max-age=31536000; includeSubDomains; preload"

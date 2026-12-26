@@ -7,6 +7,7 @@ const Ajv = require('ajv');
 
 import type { ErrorObject, ValidateFunction } from 'ajv';
 import type { CDNSecurityFrameworkPolicy } from '../types/policy';
+import { routeMethodWarnings } from '../scripts/lib/policy-io';
 import {
   errorMessage,
   isPolicyValidationError,
@@ -132,7 +133,7 @@ export function validatePolicy(opts: ValidatePolicyOptions): ValidatePolicyResul
     );
   }
 
-  warnings.push(...collectWafHygieneWarnings(policy));
+  warnings.push(...routeMethodWarnings(policy), ...collectWafHygieneWarnings(policy));
 
   const originAuth = policy && policy.origin && policy.origin.auth;
   const originAuthType = getStringProp(originAuth, 'type');

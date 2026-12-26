@@ -55,8 +55,6 @@ routes:
       clock_skew_sec: 30
     response:
       cache_control: "no-store"
-    request:
-      allow_methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
 observability:
   log_format: "json"
