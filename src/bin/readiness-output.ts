@@ -28,7 +28,8 @@ export function prepareReadinessOutput(input: string, output: string, cwd = proc
   try {
     // Preserve the exact path components until the OS resolves the parent.
     // Collapsing link/.. or a trailing slash can select an unrelated file.
-    if (!path.isAbsolute(input)) input = `${process.cwd()}${path.sep}${input}`;
+    if (!path.isAbsolute(cwd)) cwd = `${process.cwd()}${path.sep}${cwd}`;
+    if (!path.isAbsolute(input)) input = `${cwd}${path.sep}${input}`;
     const leaf = path.basename(output);
     if (!leaf || leaf === '.' || leaf === '..' || output.endsWith(path.sep)) {
       throw new ReadinessOutputError('READINESS_OUTPUT_PROTECTED');
@@ -37,6 +38,15 @@ export function prepareReadinessOutput(input: string, output: string, cwd = proc
     if (input === requested) throw new ReadinessOutputError('READINESS_OUTPUT_PROTECTED');
     const sourceStat = inputStat(input);
     const source = sourceStat ? { device: sourceStat.dev, inode: sourceStat.ino } : undefined;
+    // The policy loader normalizes paths. Refuse ambiguous inputs when the
+    // filesystem and the loader could select different files through link/..
+    const normalized = path.resolve(input);
+    if (normalized !== input) {
+      const loaded = inputStat(normalized);
+      if (source ? !loaded || !sameFile(loaded, source) : loaded !== undefined) {
+        throw new ReadinessOutputError('READINESS_OUTPUT_PROTECTED');
+      }
+    }
     const parent = fs.realpathSync.native(path.dirname(requested));
     const resolved = path.join(parent, leaf);
     if (!source) {

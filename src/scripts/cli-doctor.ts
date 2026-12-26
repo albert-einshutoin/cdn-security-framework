@@ -356,7 +356,7 @@ function runDoctor(opts?: DoctorOptions): DoctorResult {
   let reportTarget: ReturnType<typeof prepareReadinessOutput> | undefined;
   if (opts?.reportPath != null) {
     try {
-      reportTarget = prepareReadinessOutput(policyPath, opts.reportPath, cwd);
+      reportTarget = prepareReadinessOutput(opts.policyPath || path.resolve(policyPath), opts.reportPath, cwd);
     } catch (error) {
       return reportFailure(error);
     }

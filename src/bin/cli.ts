@@ -3281,7 +3281,7 @@ program
     const policyPath = resolvePolicyPath(cwd, opts.policy);
     let reportTarget: ReturnType<typeof prepareReadinessOutput> | undefined;
     if (opts.report) {
-      try { reportTarget = prepareReadinessOutput(policyPath, opts.report); }
+      try { reportTarget = prepareReadinessOutput(opts.policy || policyPath, opts.report); }
       catch (error: unknown) {
         console.error('[ERROR]', error instanceof ReadinessOutputError ? error.code : 'READINESS_OUTPUT_WRITE_FAILED');
         process.exitCode = 1;

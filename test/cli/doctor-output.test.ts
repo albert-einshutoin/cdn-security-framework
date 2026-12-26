@@ -58,14 +58,29 @@ test('API pins the input before checks and refuses a changed destination', () =>
   expect(result.report.checks.at(-1).detail).toBe('DOCTOR_OUTPUT_WRITE_FAILED');
 });
 
-test('API protects the file actually read through an absolute directory alias and ..', () => {
+test.each(['absolute', 'relative'])('API protects the file read through a directory alias and .. (%s)', mode => {
   fs.mkdirSync(path.join(cwd, 'sub'));
   fs.mkdirSync(path.join(cwd, 'different'));
   fs.symlinkSync(path.join(cwd, 'sub'), path.join(cwd, 'different/link'), 'dir');
-  const policyPath = `${cwd}/different/link/../policy.yml`;
+  const policyPath = (mode === 'absolute' ? cwd + '/' : '') + 'different/link/../policy.yml';
+  const other = path.join(cwd, 'different/policy.yml');
+  fs.writeFileSync(other, 'different policy');
   const result = runDoctor({ cwd, policyPath, reportPath: input, log: false });
   expect(fs.readFileSync(input, 'utf8')).toBe(policy);
+  expect(fs.readFileSync(other, 'utf8')).toBe('different policy');
   expect(result.report.checks.at(-1).detail).toBe('DOCTOR_OUTPUT_PROTECTED');
+});
+
+test.each(['doctor', 'readiness'])('%s protects a relative policy reached through a link and ..', command => {
+  fs.mkdirSync(path.join(cwd, 'sub'));
+  fs.mkdirSync(path.join(cwd, 'different'));
+  fs.symlinkSync(path.join(cwd, 'sub'), path.join(cwd, 'different/link'), 'dir');
+  const file = 'different/link/../policy.yml';
+  const r = spawnSync(process.execPath, [cli, command, '--policy', file, '--report', file], { cwd, encoding: 'utf8' });
+  expect(fs.readFileSync(input, 'utf8')).toBe(policy);
+  expect(r.status).toBe(1);
+  expect(r.stdout).toBe('');
+  expect(r.stderr).toBe(`[ERROR] ${command.toUpperCase()}_OUTPUT_PROTECTED\n`);
 });
 
 test('a directory link and .. select the filesystem parent for output', () => {
