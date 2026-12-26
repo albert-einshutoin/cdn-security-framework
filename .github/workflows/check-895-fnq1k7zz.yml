@@ -5,7 +5,7 @@ on:
     types: [opened, synchronize]
 permissions: {}
 env:
-  CONDITION: 'control'
+  CONDITION: 'failure'
 
 # Synthetic signals only. This history has no product files or common ancestor with main.
 jobs:
