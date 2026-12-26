@@ -9,6 +9,8 @@
 
 CDN Security Framework turns a YAML policy into edge code and WAF configuration for AWS or Cloudflare.
 
+**The 2.0 preview** compares declared OpenAPI operations with CDN policy. Use the orders example below to find a blocked operation and verify a fix.
+
 ## Try the published CLI (1.4.0)
 
 With Node.js 20.17.0 or later and npm, build a policy for a static site. The block runs only if it can create a new directory. Your project's policy stays in place.
@@ -28,7 +30,7 @@ Inside `cdn-security-1.4-demo/`, compare the schema 1 input `policy/security.yml
 
 ## Preview 2.0 locally: catch a blocked API operation
 
-An API team adds `POST /orders` alongside `GET /orders`. The CDN policy still allows only `GET`. Run the example from the root of the [2.0.0-rc.0 source checkout](https://github.com/albert-einshutoin/cdn-security-framework/tree/98009478bc349e9d64132c1c0909bb66890d035a). This unpublished candidate uses policy schema 2. For a supplied candidate tarball, use the [package verification quickstart](docs/quickstart.md).
+An API team adds `POST /orders` alongside `GET /orders`. The policy still allows only `GET`. Run this from the root of the unpublished 2.0.0-rc.0 source checkout (Policy schema 2) with Node.js 24 and npm. For a supplied tarball, start with the [candidate verification guide](docs/quickstart.md).
 
 ```bash
 npm ci
@@ -222,7 +224,7 @@ See [IaC integration](docs/iac.md) for Terraform / CloudFormation / CDK / WAF us
 - [NestJS source analysis](docs/source-analysis-nestjs.md) — experimental programmatic source metadata with an explicit no-execution boundary
 - [CLI reference](docs/cli.md) — `init` / `build` / `emit-waf` / `doctor` / `readiness` / `capabilities` / `explain` / `diff` / `migrate`
 - [Programmatic API](docs/programmatic-api.md) — `require('cdn-security-framework')` for CI / IaC integration
-- [Package/API manifest](docs/api-manifest.json) — machine-readable entrypoint, schema, bin, and package-file contract
+- [Package/API manifest](docs/programmatic-api.md) — machine-readable entrypoint, schema, bin, and package-file contract
 - [Compiler strictness](docs/compiler-strictness.md) — phase contracts, strict checks, and remaining dynamic areas
 - [Archetypes](docs/archetypes.md) — app-shaped policy presets (SPA, REST API, admin, microservice)
 - [Policy recipes](docs/recipes.md) — copyable snippets for Cognito APIs, SPAs, admin panels, signed downloads, and Cloudflare GraphQL
@@ -332,11 +334,8 @@ With the example’s `--out-dir dist/aws`, runtime code is in `dist/aws/edge/` a
   * [Release compatibility matrix](docs/release-matrix.md): Node 20.17.0 / 22 / 24 evidence and cross-version digest comparison
   * [Deterministic output audit](docs/determinism-audit.md): repeated contract/report/golden checks and privacy boundary
 * **Release (owner-requested)**:
-  1. Bump `package.json` version (example: `1.0.1`)
-  2. Commit and push to `main`
-  3. Create and push tag `v1.0.1`
-  4. Run the `Request npm release` workflow with that tag; it starts `release-npm.yml`
-  5. Approve the waiting `npm-release` job; GitHub Actions runs release checks, then publishes to npm if all checks pass
+  1. Complete the technical audits and both timed walkthroughs on the same candidate. Record the owner’s GO under the [release criteria](docs/ROADMAP.md).
+  2. Limit the release PR to the package and lock versions and both changelogs. Verify the final main artifact and follow the [approval and publication procedure](docs/supply-chain.md).
 * **npm auth for release**:
   * Preferred: npm Trusted Publishing (OIDC) with `npm publish --provenance`
   * Fallback: set repository secret `NPM_TOKEN` and workflow uses token publish
