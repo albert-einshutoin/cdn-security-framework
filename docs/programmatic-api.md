@@ -169,6 +169,8 @@ Run environment diagnostics. Returns `{ exitCode: number, report: {...} }`. Pass
 
 Omit `reportPath` or pass `null` to skip file output. A relative report path resolves against `cwd`. If the [report destination is unsafe or writing fails](./cli.md#doctor), both `exitCode` and `report.exitCode` are 1. Look for a failed `report_output` check with detail `DOCTOR_OUTPUT_PROTECTED` or `DOCTOR_OUTPUT_WRITE_FAILED`. A rejected destination can stop the run before diagnostics begin. Set `log: false` to suppress console output.
 
+File output from a Node.js worker thread uses a separate Node process for the same directory and file checks. The report travels through stdin. If process creation is disabled or the write exceeds 10 seconds, the call returns `DOCTOR_OUTPUT_WRITE_FAILED`. Use `reportPath: null` to keep the result in memory.
+
 ## Error semantics
 
 The API never calls `process.exit`. Check `exitCode` for `runDoctor`. Other root operations expose `ok` and `errors`, which the CLI translates into exit codes.

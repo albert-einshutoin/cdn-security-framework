@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
 const { runDoctor } = createRequire(import.meta.url)('../../lib');
@@ -65,6 +66,44 @@ test('API protects the file actually read through an absolute directory alias an
   const result = runDoctor({ cwd, policyPath, reportPath: input, log: false });
   expect(fs.readFileSync(input, 'utf8')).toBe(policy);
   expect(result.report.checks.at(-1).detail).toBe('DOCTOR_OUTPUT_PROTECTED');
+});
+
+test('a directory link and .. select the filesystem parent for output', () => {
+  fs.mkdirSync(path.join(cwd, 'left'));
+  fs.mkdirSync(path.join(cwd, 'right/sub'), { recursive: true });
+  fs.symlinkSync(path.join(cwd, 'right/sub'), path.join(cwd, 'left/link'), 'dir');
+  const other = path.join(cwd, 'left/report.json');
+  fs.writeFileSync(other, 'unrelated');
+  const result = doctor(`${cwd}/left/link/../report.json`);
+  expect(fs.readFileSync(other, 'utf8')).toBe('unrelated');
+  expect(result.exitCode).toBe(0);
+  expect(JSON.parse(fs.readFileSync(path.join(cwd, 'right/report.json'), 'utf8'))).toEqual(result.report);
+});
+
+test.each(['report/', 'report/.', 'report/sub/..'])('preserves a regular file for invalid output %s', name => {
+  const file = path.join(cwd, 'report');
+  fs.writeFileSync(file, 'keep');
+  expect(doctor(name).exitCode).toBe(1);
+  expect(fs.readFileSync(file, 'utf8')).toBe('keep');
+});
+
+test('worker threads can save a report and reject an input collision', async () => {
+  const worker = new Worker(`
+    const { workerData, parentPort } = require('node:worker_threads');
+    const { runDoctor } = require(workerData.lib);
+    const run = reportPath => runDoctor({
+      cwd: workerData.cwd, policyPath: 'policy.yml', reportPath, log: false,
+      spawnSync: () => ({ stdout: '{"problems":[]}' }),
+    }).exitCode;
+    parentPort.postMessage([run('policy.yml'), run('report.json')]);
+  `, { eval: true, workerData: { lib: path.resolve('lib'), cwd } });
+  const codes = await new Promise((resolve, reject) => {
+    worker.once('message', resolve);
+    worker.once('error', reject);
+  });
+  expect(codes).toEqual([1, 0]);
+  expect(JSON.parse(fs.readFileSync(path.join(cwd, 'report.json'), 'utf8')).exitCode).toBe(0);
+  expect(fs.readFileSync(input, 'utf8')).toBe(policy);
 });
 
 test('CLI returns only a fixed diagnostic when the output cannot be prepared', () => {

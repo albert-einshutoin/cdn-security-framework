@@ -168,6 +168,8 @@ interface MigratePolicyResult {
 
 `reportPath` の省略時と `null` 指定時はファイルを書きません。相対パスは `cwd` が基準です。[出力先の拒否や書き込み失敗](./cli.ja.md#doctor)では `exitCode` と `report.exitCode` がともに1になり、失敗した `report_output` の `detail` に `DOCTOR_OUTPUT_PROTECTED` または `DOCTOR_OUTPUT_WRITE_FAILED` が入ります。出力先の拒否で診断開始前に停止する場合があります。`log: false` でコンソール出力を抑制できます。
 
+Node.js のワーカースレッドから保存する場合は、別の Node プロセスで同じディレクトリとファイルの検査を実行します。レポートは標準入力で渡します。プロセスの起動が禁止されている場合や保存が10秒を超えた場合は `DOCTOR_OUTPUT_WRITE_FAILED` を返します。メモリ上で結果だけを受け取るには `reportPath: null` を指定します。
+
 ## エラー意味論
 
 API は `process.exit` を呼びません。`runDoctor` では `exitCode` を確認してください。他のルートAPIは `ok` と `errors` を返し、CLI が終了コードに変換します。
