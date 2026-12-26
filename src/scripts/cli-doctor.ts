@@ -1,5 +1,9 @@
 import { assertSupportedNode } from '../lib/node-engine';
+// Reject direct execution before a dependency can throw its API-mode error.
 assertSupportedNode(require.main === module);
+
+import type { DoctorOptions, DoctorResult } from '../lib';
+import { prepareReadinessOutput, ReadinessOutputError, writeReadinessOutput } from '../bin/readiness-output';
 
 /**
  * cli-doctor.js
@@ -53,17 +57,6 @@ type CheckRow = { name: string; status: CheckStatus; detail: string } & Record<s
 type ParseResult = { ok: boolean; doc?: any; error?: string };
 type EnvProvider = (name: string) => string | undefined;
 type SpawnSyncImpl = typeof import('child_process').spawnSync;
-type DoctorOptions = {
-  cwd?: string;
-  pkgRoot?: string;
-  policyPath?: string;
-  reportPath?: string;
-  outDir?: string;
-  envProvider?: EnvProvider;
-  spawnSync?: SpawnSyncImpl;
-  log?: boolean;
-  strict?: boolean;
-};
 
 function pass(name: string, detail: string, extras: CheckExtras = undefined): CheckRow {
   return Object.assign({ name, status: 'pass' as const, detail }, extras || {});
@@ -330,7 +323,7 @@ function checkDependencies(cwd: string, spawnSyncImpl: SpawnSyncImpl | null): Ch
   return pass(CHECK_DEPENDENCIES, 'npm dependency tree is clean.');
 }
 
-function runDoctor(opts?: DoctorOptions) {
+function runDoctor(opts?: DoctorOptions): DoctorResult {
   const cwd = (opts && opts.cwd) || process.cwd();
   const pkgRoot = (opts && opts.pkgRoot) || path.resolve(__dirname, '..');
   const envProvider = (opts && opts.envProvider) || ((name: string) => process.env[name]);
@@ -345,10 +338,33 @@ function runDoctor(opts?: DoctorOptions) {
   }
 
   const checks: CheckRow[] = [];
+  const policyPath = resolvePolicyPath(cwd, opts?.policyPath);
+  const strict = Boolean(opts?.strict);
+  function result(exitCode: number): DoctorResult {
+    return {
+      exitCode,
+      report: { generatedAt: new Date().toISOString(), cdnSecurityVersion, policyPath, strict, exitCode, checks },
+    };
+  }
+  function reportFailure(error: unknown): DoctorResult {
+    const code = error instanceof ReadinessOutputError && error.code === 'READINESS_OUTPUT_PROTECTED'
+      ? 'DOCTOR_OUTPUT_PROTECTED' : 'DOCTOR_OUTPUT_WRITE_FAILED';
+    checks.push(fail('report_output', code));
+    if (opts?.log !== false) console.error('[ERROR]', code);
+    return result(1);
+  }
+
+  // Pin both file identities before any probe or caller-supplied callback runs.
+  let reportTarget: ReturnType<typeof prepareReadinessOutput> | undefined;
+  if (opts?.reportPath != null) {
+    try {
+      reportTarget = prepareReadinessOutput(opts.policyPath || path.resolve(policyPath), opts.reportPath, cwd);
+    } catch (error) {
+      return reportFailure(error);
+    }
+  }
 
   checks.push(checkNodeVersion(process.versions.node));
-
-  const policyPath = resolvePolicyPath(cwd, opts && opts.policyPath);
   const policyExistsCheck = checkPolicyExists(policyPath);
   checks.push(policyExistsCheck);
 
@@ -369,31 +385,17 @@ function runDoctor(opts?: DoctorOptions) {
   checks.push(checkOutputWritable(outputTarget, 'infra', CHECK_DIST_INFRA_WRITABLE));
   checks.push(checkDependencies(cwd, spawnSyncImpl));
 
-  const strict = Boolean(opts && opts.strict);
   const failCount = checks.filter((c) => c.status === 'fail').length;
   const warnCount = checks.filter((c) => c.status === 'warn').length;
   const anyFail = failCount > 0;
   const strictFailed = strict && warnCount > 0;
-  const exitCode = anyFail || strictFailed ? 1 : 0;
+  const outcome = result(anyFail || strictFailed ? 1 : 0);
 
-  const report = {
-    generatedAt: new Date().toISOString(),
-    cdnSecurityVersion,
-    policyPath,
-    strict,
-    exitCode,
-    checks,
-  };
-
-  const reportPath = opts && opts.reportPath;
-  if (reportPath) {
-    const resolved = path.isAbsolute(reportPath) ? reportPath : path.join(cwd, reportPath);
+  if (reportTarget) {
     try {
-      fs.writeFileSync(resolved, JSON.stringify(report, null, 2) + '\n', 'utf8');
-    } catch (e: unknown) {
-      // A report-write failure must not mask the actual doctor result, but we
-      // surface it on stderr so CI can notice.
-      console.error(`[doctor] failed to write report to ${resolved}: ${errorMessage(e)}`);
+      writeReadinessOutput(reportTarget, JSON.stringify(outcome.report, null, 2) + '\n');
+    } catch (error) {
+      return reportFailure(error);
     }
   }
 
@@ -413,7 +415,7 @@ function runDoctor(opts?: DoctorOptions) {
     (anyFail || strictFailed ? console.error : console.log)(summary);
   }
 
-  return { exitCode, report };
+  return outcome;
 }
 
 module.exports = {
