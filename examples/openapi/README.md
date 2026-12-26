@@ -6,20 +6,23 @@ root:
 ```bash
 npm ci
 mkdir -p reports
-npx cdn-security openapi inspect \
+node bin/cli.js openapi inspect \
   --input examples/openapi/openapi.yaml \
   --workspace-root . \
   --json \
   --out reports/openapi-contract.json
-npx cdn-security openapi generate-policy \
+node bin/cli.js openapi generate-policy \
   --input examples/openapi/openapi.yaml \
   --workspace-root . \
   --profile balanced \
   --out policy/openapi.candidate.yml
 npm run lint:policy -- policy/openapi.candidate.yml
-npx cdn-security build \
+node bin/cli.js build \
   --policy policy/openapi.candidate.yml \
-  --out-dir dist/openapi-candidate
+  --target aws --out-dir dist/openapi-candidate
+node bin/cli.js contract diff --workspace-root . --target aws \
+  --openapi examples/openapi/openapi.yaml --policy policy/openapi.candidate.yml \
+  --format github-summary --fail-on never
 ```
 
 Review the generated candidate and `policy/openapi.candidate.meta.json` before copying any setting into an active

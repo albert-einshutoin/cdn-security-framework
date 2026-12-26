@@ -4,7 +4,7 @@
   "private": true,
   "description": "E2E example: use cdn-security-framework to generate Edge code and deploy to CloudFront",
   "scripts": {
-    "init": "cdn-security init --platform aws --profile balanced --force",
+    "init": "cdn-security init --platform aws --guided --app-shape admin-panel --auth static_token --admin-paths /admin,/docs,/swagger --waf balanced --deployment build-only --project example-cdn-security",
     "build": "cdn-security build"
   },
   "devDependencies": {

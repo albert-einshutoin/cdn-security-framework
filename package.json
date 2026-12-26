@@ -1,7 +1,7 @@
 {
   "name": "cdn-security-framework",
   "version": "2.0.0-rc.0",
-  "description": "Policy-driven CDN edge security. Init YAML with npx cdn-security init, then npx cdn-security build to generate runtime code.",
+  "description": "Compare OpenAPI operations with CDN security policies, review drift in CI and build AWS CloudFront and Cloudflare edge artifacts.",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "exports": {

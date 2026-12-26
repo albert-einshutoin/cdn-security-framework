@@ -1,10 +1,13 @@
-# yaml-language-server: $schema=../../policy/schema.json
-
+# yaml-language-server: $schema=../../../../policy/schema.json
 # Balanced profile: default security vs compatibility.
 # Copy to policy/base.yml: cp policy/profiles/balanced.yml policy/base.yml
 
-version: 1
+version: 2
 project: example-cdn-security
+
+metadata:
+  risk_level: balanced
+  description: "Default profile: balanced security vs compatibility for typical web/API traffic."
 
 defaults:
   mode: "enforce"          # enforce | monitor (monitor needs logging/metrics)
@@ -18,6 +21,10 @@ request:
     max_query_length: 1024
     max_query_params: 30
     max_uri_length: 2048
+
+  anomaly_guards:
+    enabled: true
+    malformed_cookie: false
 
   block:
     path_patterns:
@@ -52,8 +59,6 @@ routes:
       token_env: "EDGE_ADMIN_TOKEN"   # Set via each CDN's secret management
     response:
       cache_control: "no-store"
-    request:
-      allow_methods: ["GET", "HEAD", "POST"]
 
 response_headers:
   hsts: "max-age=31536000; includeSubDomains; preload"
@@ -63,3 +68,14 @@ response_headers:
   # CSP: introduce gradually; start with report-only profile if needed
   csp_public: "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
   csp_admin:  "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';"
+
+firewall:
+  waf:
+    # Existing 5-minute Cloudflare rate configuration requires Business; this is not a paid-plan default in the compiler.
+    cloudflare_rate_limit_plan: business
+    rate_limit: 2000
+    scope: REGIONAL
+    managed_rules:
+      - "AWSManagedRulesCommonRuleSet"
+      - "AWSManagedRulesKnownBadInputsRuleSet"
+      - "AWSManagedRulesIPReputationList"
