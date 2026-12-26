@@ -24,7 +24,9 @@ function inputStat(input: string): fs.Stats | undefined {
 // Capture before evaluation so a moved input cannot become an unprotected output.
 export function prepareReadinessOutput(input: string, output: string): ReadinessOutput {
   try {
-    input = path.resolve(input);
+    // Check the path used by the reader. Collapsing ".." across a directory
+    // symlink first can pin a different file from the selected policy.
+    if (!path.isAbsolute(input)) input = path.resolve(input);
     const requested = path.resolve(output);
     if (input === requested) throw new ReadinessOutputError('READINESS_OUTPUT_PROTECTED');
     const sourceStat = inputStat(input);
@@ -57,7 +59,7 @@ export function prepareReadinessOutput(input: string, output: string): Readiness
     const directory = fs.statSync(parent);
     return { input, source, target: {
       basename: path.basename(resolved), parent, parentDevice: directory.dev, parentInode: directory.ino,
-      // Readiness accepts absolute outputs outside cwd, but pins their original parent.
+      // Both diagnostics accept absolute outputs outside cwd and pin their original parent.
       workspaceRoot: parent, protectedDirectories: [], sourceFiles: source ? [source] : [],
       expected: existing ? { device: existing.dev, inode: existing.ino } : undefined,
     } };

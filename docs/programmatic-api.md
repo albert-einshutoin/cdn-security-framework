@@ -167,9 +167,11 @@ interface MigratePolicyResult {
 
 Run environment diagnostics. Returns `{ exitCode: number, report: {...} }`. Pass `strict: true` to make warning checks fail with exit code `1`, matching `cdn-security doctor --strict`. Pass `outDir` to check `<outDir>/edge` and `<outDir>/infra` (relative to `cwd`), matching `cdn-security doctor --out-dir`; without it the checks use `dist`, and a `dist/infra` directory that cannot be created or written is a warning (probe-file collisions and write/cleanup failures still fail).
 
+Omit `reportPath` or pass `null` to skip file output. A relative report path resolves against `cwd`. If the [report destination is unsafe or writing fails](./cli.md#doctor), both `exitCode` and `report.exitCode` are 1. Look for a failed `report_output` check with detail `DOCTOR_OUTPUT_PROTECTED` or `DOCTOR_OUTPUT_WRITE_FAILED`. A rejected destination can stop the run before diagnostics begin. Set `log: false` to suppress console output.
+
 ## Error semantics
 
-The API never calls `process.exit`. All failure modes surface as `{ ok: false, errors: [...] }`. The CLI layer is the only caller that translates to process exit codes:
+The API never calls `process.exit`. Check `exitCode` for `runDoctor`. Other root operations expose `ok` and `errors`, which the CLI translates into exit codes.
 
 | Case | CLI exit | API flag |
 | --- | --- | --- |

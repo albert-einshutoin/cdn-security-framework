@@ -416,6 +416,11 @@ export function smokeInstalledPackage(tarballPath: string, preparedConsumer?: st
       assert.strictEqual(pkg.lintPolicy({ policyPath: migrationInput }).ok, true);
       assert.strictEqual(pkg.migratePolicy({ policyPath: migrationInput, write: true }).noop, true);
       console.log('OK: packed schema2 migration preview/save/backup/CLI/noop');
+      const migratedBytes = fs.readFileSync(migrationInput);
+      const collision = pkg.runDoctor({ policyPath: migrationInput, reportPath: migrationInput, log: false });
+      assert.strictEqual(collision.exitCode, 1);
+      assert.strictEqual(collision.report.checks.at(-1).detail, 'DOCTOR_OUTPUT_PROTECTED');
+      assert.deepStrictEqual(fs.readFileSync(migrationInput), migratedBytes);
       // Keep these installed-package assertions in the API/Schema command;
       // single-pack aggregate requires the existing twelve consumer commands.
       const staticWafOut = path.join(process.cwd(), 'static-waf');
@@ -441,7 +446,8 @@ export function smokeInstalledPackage(tarballPath: string, preparedConsumer?: st
     run(process.execPath, ['-e', apiSmoke], { cwd: installDir, stdio: 'inherit' });
 
     fs.writeFileSync(path.join(installDir, 'consumer.ts'), `
-      import { compile, migratePolicy, type MigratePolicyResult } from '${packageName}';
+      import { compile, migratePolicy, runDoctor, type MigratePolicyResult } from '${packageName}';
+      runDoctor({ policyPath: 'policy.yml', outDir: 'build/cdn', reportPath: null });
       const migrated: MigratePolicyResult = migratePolicy({ policyPath: 'policy.yml', toVersion: 2, target: 'cloudflare', write: false });
       const migrationExit: 0 | 1 | 2 = migrated.exitCode;
       import { compileArtifacts } from '${packageName}/emitter';

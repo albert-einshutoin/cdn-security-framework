@@ -54,6 +54,13 @@ test('R02 same path cannot overwrite input policy', () => fixture((root, input) 
   rejected(run(root, input, input));
 }));
 
+test('R04 a directory symlink before .. preserves the selected input identity', () => fixture((root, input) => {
+  fs.mkdirSync(path.join(root, 'other'));
+  fs.mkdirSync(path.join(root, 'sub'));
+  fs.symlinkSync(path.join(root, 'sub'), path.join(root, 'other/link'), 'dir');
+  rejected(run(root, `${root}/other/link/../policy.yml`, input));
+}));
+
 for (const json of [false, true]) {
   for (const kind of ['new', 'existing', 'outside']) {
     test(`R01 ${kind} normal output (${json ? 'JSON' : 'text'})`, () => fixture((root, input) => {

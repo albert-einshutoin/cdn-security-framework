@@ -166,9 +166,11 @@ interface MigratePolicyResult {
 
 環境診断を実行します。`{ exitCode: number, report: {...} }` を返します。`strict: true` を渡すと `cdn-security doctor --strict` と同じく warn チェックも exit code `1` の失敗扱いにします。`outDir` を渡すと `cdn-security doctor --out-dir` と同じく `<outDir>/edge` と `<outDir>/infra`（`cwd` からの相対）を検査します。省略時は `dist` を検査し、`dist/infra` ディレクトリを作成できない、または書き込めない場合は warn になります（プローブ名の衝突や書き込み・削除の失敗は fail のままです）。
 
+`reportPath` の省略時と `null` 指定時はファイルを書きません。相対パスは `cwd` が基準です。[出力先の拒否や書き込み失敗](./cli.ja.md#doctor)では `exitCode` と `report.exitCode` がともに1になり、失敗した `report_output` の `detail` に `DOCTOR_OUTPUT_PROTECTED` または `DOCTOR_OUTPUT_WRITE_FAILED` が入ります。出力先の拒否で診断開始前に停止する場合があります。`log: false` でコンソール出力を抑制できます。
+
 ## エラー意味論
 
-API は `process.exit` を呼びません。全ての失敗は `{ ok: false, errors: [...] }` として表面化します。プロセス終了コードへの翻訳は CLI レイヤだけが行います。
+API は `process.exit` を呼びません。`runDoctor` では `exitCode` を確認してください。他のルートAPIは `ok` と `errors` を返し、CLI が終了コードに変換します。
 
 | ケース | CLI 終了コード | API フラグ |
 | --- | --- | --- |

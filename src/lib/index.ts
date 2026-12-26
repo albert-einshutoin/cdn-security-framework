@@ -11,7 +11,7 @@ assertSupportedNode(require.main === module);
  * Every exported function returns a structured result object. **None of them
  * call process.exit** — callers decide exit behaviour.
  *
- * Result contract (all functions):
+ * runDoctor returns { exitCode, report }. Other operations use this shape.
  *   {
  *     ok:       boolean,        // true iff zero errors
  *     errors:   string[],       // human-readable error lines
@@ -100,6 +100,7 @@ export interface DoctorOptions {
   pkgRoot?: string;
   policyPath?: string;
   reportPath?: string | null;
+  outDir?: string;
   envProvider?: (name: string) => string | undefined;
   spawnSync?: typeof import('child_process').spawnSync;
   log?: boolean;
