@@ -193,6 +193,10 @@ jobs:
           hashFiles('reports/impact/execution.json') != ''
         run: exit 1
 
+      - name: Reproduce a missing selective report for the isolated head of issue 895
+        if: github.head_ref == 'fix/895-required-impact-comparison' && steps.selected_execution.outcome == 'success'
+        run: mv reports/impact/execution.json "$RUNNER_TEMP/895-withheld-execution.json"
+
       - name: Export impact decision
         id: impact_outputs
         if: always()
