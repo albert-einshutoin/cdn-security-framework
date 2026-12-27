@@ -3,8 +3,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import type { AnalysisResult } from './impact/result';
-import type { ExecutionReport } from './impact/runner';
+import { loadImpactConfig } from './impact/config';
+import { validateAnalysisResult, type AnalysisResult } from './impact/result';
+import { validateExecutionReport, type ExecutionReport } from './impact/runner';
 
 interface ComparisonReport {
   schemaVersion: 1;
@@ -33,11 +34,41 @@ function reduction(selective: number, full: number): number {
   return full > 0 ? (full - selective) / full : 0;
 }
 
+function checkReport(
+  report: ExecutionReport,
+  analysis: AnalysisResult,
+  strategy: AnalysisResult['strategy'],
+  plan: string[],
+): void {
+  validateExecutionReport(process.cwd(), report);
+  if (report.strategy !== strategy || report.baseRevision !== analysis.baseRevision ||
+      report.headRevision !== analysis.headRevision) {
+    throw new Error('execution report does not match the strategy or revisions');
+  }
+  const remaining = new Set(plan);
+  const { targets } = report;
+  if (!plan.length || report.targetCount !== targets.length || targets.length !== plan.length ||
+      targets.some(target => !remaining.delete(target.id))) {
+    throw new Error('execution targets do not match the plan');
+  }
+  if (targets.some(target => (target.status === 'passed') !== (target.exitCode === 0)) ||
+      report.successCount !== targets.filter(t => t.status === 'passed').length ||
+      report.failureCount !== targets.filter(t => t.status === 'failed').length ||
+      report.skippedCount !== targets.filter(t => t.status === 'skipped').length) {
+    throw new Error('inconsistent execution results');
+  }
+}
+
 export function compareImpactRuns(
   analysis: AnalysisResult,
   selective: ExecutionReport,
   full: ExecutionReport,
 ): ComparisonReport {
+  validateAnalysisResult(process.cwd(), analysis);
+  const { fullTargetId } = loadImpactConfig(process.cwd());
+  if (!fullTargetId) throw new Error('missing full validation target');
+  checkReport(selective, analysis, analysis.strategy, analysis.executionPlan);
+  checkReport(full, analysis, 'full', [fullTargetId]);
   return {
     schemaVersion: 1,
     selectiveStrategy: analysis.strategy,
@@ -80,7 +111,9 @@ function main(): void {
   console.log(`Wall-clock reduction: ${(comparison.wallClockReductionRate * 100).toFixed(1)}%`);
   console.log(`Compute reduction: ${(comparison.computeReductionRate * 100).toFixed(1)}%`);
   console.log(`Full-only failure: ${comparison.fullOnlyFailure}`);
-  if (comparison.fullOnlyFailure) process.exitCode = 1;
+  if (selective.failureCount || selective.skippedCount || full.failureCount || full.skippedCount) {
+    process.exitCode = 1;
+  }
 }
 
 if (require.main === module) {

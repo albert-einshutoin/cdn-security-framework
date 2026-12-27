@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -212,11 +212,38 @@ function testConservativeStrategy(): void {
   );
 }
 
-function testComparisonRunsWhenShadowFullFails(): void {
-  const workflow = readFileSync('.github/workflows/policy-lint.yml', 'utf8');
-  const comparisonJob = workflow.split('  pr-impact-comparison:')[1]?.split('\n  full-validation:')[0] ?? '';
-  assert.doesNotMatch(comparisonJob, /needs\.pr-shadow-full\.result == 'success'/u);
-  assert.match(comparisonJob, /needs\.pr-shadow-full\.outputs\.report-ready == 'true'/u);
+function testRequiredComparison(): void {
+  const { jobs } = require('js-yaml').load(readFileSync('.github/workflows/policy-lint.yml', 'utf8'));
+  const job = jobs['pr-impact-comparison'];
+  assert.equal(job.if, "always() && github.event_name == 'pull_request'");
+  assert.deepEqual(job.needs, ['pr-selective', 'pr-shadow-full']);
+  const ready = job.steps[0];
+  const results = job.steps.at(-1);
+  assert.equal(ready.if, undefined);
+  assert.equal(results.if, undefined);
+  assert.equal(ready['continue-on-error'], undefined);
+  assert.equal(results['continue-on-error'], undefined);
+  // A failed shadow run can still provide a report. Preserve the comparison before rejecting it.
+  const comparison = job.steps.findIndex((step: { run?: string }) => step.run?.includes('impact-compare.js'));
+  assert.ok(comparison > 0 && comparison < job.steps.length - 1);
+  assert.equal(job.steps[comparison].if, undefined);
+  for (const [step, field, success, rejected] of [
+    [ready, 'outputs.report-ready', 'true', ['false', '', 'invalid']],
+    [results, 'result', 'success', ['failure', 'cancelled', 'skipped', '']],
+  ] as const) {
+    assert.deepEqual(step.env, {
+      SELECTIVE: '${{ needs.pr-selective.' + field + ' }}',
+      SHADOW: '${{ needs.pr-shadow-full.' + field + ' }}',
+    });
+    const run = (SELECTIVE: string, SHADOW: string) =>
+      spawnSync('bash', ['-e', '-c', step.run], { env: { SELECTIVE, SHADOW } }).status;
+    assert.equal(run(success, success), 0);
+    for (const bad of rejected) {
+      assert.equal(run(bad, success), 1);
+      assert.equal(run(success, bad), 1);
+      assert.equal(run(bad, bad), 1);
+    }
+  }
 }
 
 function testRepositoryConfiguration(): void {
@@ -418,7 +445,7 @@ testProjectDetection();
 testMonorepoProjectPropagation();
 testReverseDependencySelection();
 testConservativeStrategy();
-testComparisonRunsWhenShadowFullFails();
+testRequiredComparison();
 testRepositoryConfiguration();
 testNativeHttpE2eCoverage();
 testGitChangeCollection();

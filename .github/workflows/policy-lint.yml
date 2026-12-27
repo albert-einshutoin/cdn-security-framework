@@ -304,13 +304,21 @@ jobs:
           retention-days: 30
 
   pr-impact-comparison:
-    if: >-
-      always() &&
-      needs.pr-selective.outputs.report-ready == 'true' &&
-      needs.pr-shadow-full.outputs.report-ready == 'true'
+    # A skipped required check can satisfy branch protection. Reject missing reports inside the job.
+    if: always() && github.event_name == 'pull_request'
     needs: [pr-selective, pr-shadow-full]
     runs-on: ubuntu-latest
     steps:
+      - name: Require both execution reports
+        env:
+          SELECTIVE: ${{ needs.pr-selective.outputs.report-ready }}
+          SHADOW: ${{ needs.pr-shadow-full.outputs.report-ready }}
+        run: |
+          if [ "$SELECTIVE" != true ] || [ "$SHADOW" != true ]; then
+            echo "::error::Missing impact report (selective=$SELECTIVE, shadow=$SHADOW)"
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -339,6 +347,7 @@ jobs:
         run: npm ci
 
       - name: Compare selective and full validation
+        id: comparison
         run: >-
           node scripts/impact-compare.js
           --analysis reports/selective/analysis.json
@@ -347,13 +356,24 @@ jobs:
           --output reports/comparison/comparison.json
 
       - name: Upload comparison report
-        if: always()
+        if: always() && steps.comparison.outcome != 'skipped'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: impact-comparison-report
           path: reports/comparison/
           if-no-files-found: error
           retention-days: 30
+
+      # Keep full-only failure diagnostics when both reports exist, then enforce the job results.
+      - name: Require successful validation jobs
+        env:
+          SELECTIVE: ${{ needs.pr-selective.result }}
+          SHADOW: ${{ needs.pr-shadow-full.result }}
+        run: |
+          if [ "$SELECTIVE" != success ] || [ "$SHADOW" != success ]; then
+            echo "::error::Impact validation did not succeed (selective=$SELECTIVE, shadow=$SHADOW)"
+            exit 1
+          fi
 
   pr-package-smoke-matrix:
     if: needs.pr-selective.outputs.requires-package-matrix == 'true'

@@ -163,7 +163,8 @@ export async function runExecutionPlan(
     }
   }
   if (prerequisiteFailed) {
-    for (const target of selectiveTargets) {
+    // Account for every unstarted prerequisite as well as the dependent tests.
+    for (const target of [...prerequisiteTargets.slice(results.length), ...selectiveTargets]) {
       results.push({
         id: target.id,
         category: target.category,
@@ -197,11 +198,7 @@ export async function runExecutionPlan(
   };
 }
 
-export function writeExecutionReport(
-  repositoryRoot: string,
-  outputPath: string,
-  report: ExecutionReport,
-): void {
+export function validateExecutionReport(repositoryRoot: string, report: ExecutionReport): void {
   const schema = JSON.parse(
     readFileSync(path.join(repositoryRoot, 'ci', 'impact', 'schema', 'execution.schema.json'), 'utf8'),
   ) as AnySchema;
@@ -212,6 +209,14 @@ export function writeExecutionReport(
       .join('; ');
     throw new Error(`execution report does not match its schema: ${details ?? 'unknown error'}`);
   }
+}
+
+export function writeExecutionReport(
+  repositoryRoot: string,
+  outputPath: string,
+  report: ExecutionReport,
+): void {
+  validateExecutionReport(repositoryRoot, report);
   const absoluteOutput = path.resolve(repositoryRoot, outputPath);
   mkdirSync(path.dirname(absoluteOutput), { recursive: true });
   writeFileSync(absoluteOutput, `${JSON.stringify(report, null, 2)}\n`);

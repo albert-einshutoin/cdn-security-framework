@@ -8,6 +8,7 @@ TypeScript under `src/` is authoritative; do not edit generated JavaScript.
 | Complete validation, independent of impact planner | `npm run test:ci` |
 | Native Cloudflare HTTP / JWKS E2E, also included in complete validation | `npm run test:cloudflare-http-e2e` |
 | PR impact plan / execution | `npm run impact:analyze -- --base <base> --head <head> --output <analysis>` / `npm run impact:run -- --analysis <analysis> --output <report>` |
+| Required PR comparison and regression tests | `npm run impact:compare -- --analysis <analysis> --selective <report> --full <shadow-report> --output <comparison>` / `npm run test:impact` |
 | Package artifact gate tests | `node scripts/single-pack-unit-tests.js` after build |
 | Opt-in internal finite auth/cache model regression gate | `node scripts/auth-cache-regression.js <repo-root> <base-commit> <head-commit> <bundle-relative-path>` after build; exact SHA1 commits, head must be repo HEAD; exit 0 PASS / 1 required VIOLATED or UNKNOWN / 2 Error; no Cloud or automatic product CI wiring |
 | Next.js advisory check (local or scheduled consumer CI) | `node bin/cli.js advisory check --package-json package.json --package-lock package-lock.json --deployment self-hosted --workspace-root .` after build; requires a matching direct production Next.js dependency and HTTPS to GitHub |

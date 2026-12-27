@@ -70,14 +70,34 @@ async function main(): Promise<void> {
   assert.equal(report.skippedCount, 0);
   assert.ok(report.wallClockMs > 0);
   assert.ok(report.totalComputeMs >= report.wallClockMs);
-  const comparison = compareImpactRuns(
-    analysis,
-    { ...report, failureCount: 0, wallClockMs: 50, totalComputeMs: 60 },
-    { ...report, failureCount: 1, wallClockMs: 100, totalComputeMs: 120 },
-  );
+  const selective = {
+    ...report, successCount: 3, failureCount: 0, wallClockMs: 50, totalComputeMs: 60,
+    targets: report.targets.map(target => ({ ...target, status: 'passed' as const, exitCode: 0 })),
+  };
+  const full = {
+    ...report, strategy: 'full' as const, targetCount: 1, successCount: 0, failureCount: 1,
+    wallClockMs: 100, totalComputeMs: 120,
+    targets: [{ id: 'full-validation', category: 'full' as const, status: 'failed' as const, exitCode: 7, durationMs: 120 }],
+  };
+  const comparison = compareImpactRuns(analysis, selective, full);
   assert.equal(comparison.wallClockReductionRate, 0.5);
   assert.equal(comparison.computeReductionRate, 0.5);
   assert.equal(comparison.fullOnlyFailure, true);
+  assert.throws(() => compareImpactRuns(analysis, { ...selective, targets: [] }, full), /targets/);
+  assert.throws(() => compareImpactRuns(analysis, selective, { ...full, headRevision: 'c'.repeat(40) }), /revisions/);
+  assert.throws(() => compareImpactRuns(analysis, selective, { ...full, failureCount: 0 }), /inconsistent/);
+  assert.throws(() => compareImpactRuns(analysis, selective, { ...full, wallClockMs: -1 }), /schema/);
+  assert.throws(() => compareImpactRuns({ ...analysis, strategy: 'failure' }, selective, full), /strategy/);
+
+  const blocked = await runExecutionPlan(process.cwd(), {
+    ...config,
+    commands: config.commands.map(command => ({ ...command, always: command.id !== 'pass-two' })),
+  }, { ...analysis, executionPlan: ['fail-one', 'pass-one', 'pass-two'] });
+  assert.deepEqual(blocked.targets.map(t => [t.id, t.status, t.exitCode]), [
+    ['fail-one', 'failed', 7], ['pass-one', 'skipped', null], ['pass-two', 'skipped', null],
+  ]);
+  assert.equal(blocked.skippedCount, 2);
+  assert.equal(compareImpactRuns(analysis, blocked, full).fullOnlyFailure, false);
   console.log('impact runner unit tests: ok');
 }
 
