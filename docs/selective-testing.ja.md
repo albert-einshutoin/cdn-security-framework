@@ -98,6 +98,8 @@ runnerは各target、成功・失敗・skip件数、wall-clock時間、target co
 
 shadow期間の `impact-comparison-report` には選択率、wall-clock/compute削減率、fallback、`fullOnlyFailure`が入ります。fullだけが失敗した場合は正式採用せず、mappingまたは危険規則を修正します。
 
+必須の `pr-impact-comparison` はmain向けの全PRで起動します。選択検証と全件検証のどちらかが失敗・中断・スキップされた場合や、実行レポートが欠落・不正な場合は失敗します。計画作成に失敗して全件検証に切り替えた場合も、比較に必要なレポートは必須です。両レポートがあれば全件検証だけが失敗した場合も比較結果を保存します。
+
 ## 誤判定を修正する
 
 - 逆依存の欠落: adapterのgraph logicを修正

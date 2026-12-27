@@ -98,6 +98,8 @@ The runner logs each target, success/failure/skip counts, wall-clock duration, s
 
 During shadow mode, `impact-comparison-report` contains selection rate, wall-clock and compute reduction rates, fallback information, and `fullOnlyFailure`. A `true` full-only failure blocks graduation and requires a mapping or risk-rule fix.
 
+The required `pr-impact-comparison` job runs on every PR targeting main. It fails if either validation job fails, is cancelled or skipped, or if an execution report is missing or invalid. A successful fallback full suite cannot replace missing comparison evidence. When both reports are available, the job retains comparison diagnostics even for a full-only failure.
+
 ## Fixing a wrong selection
 
 - Missing reverse dependency: correct the relevant adapter graph logic.
