@@ -42,6 +42,48 @@ response_headers: {}
 }
 
 describe('Contract Diff Report v1', () => {
+  test.each(['ja', 'en'])('guides the first review in %s without changing the decision or report identity', (language) => {
+    const { root, openapiPath, policyPath } = workspace();
+    const run = (...args: string[]) => spawnSync(process.execPath, [
+      path.resolve('bin/cli.js'), 'contract', 'diff', '--openapi', openapiPath, '--policy', policyPath,
+      '--target', 'aws', ...args,
+    ], { cwd: root, encoding: 'utf8' });
+    try {
+      fs.writeFileSync(policyPath, fs.readFileSync(policyPath, 'utf8').replace('[GET]', '[GET, POST]'));
+      const json = JSON.parse(run('--format', 'json').stdout);
+      const sarif = JSON.parse(run('--format', 'sarif').stdout);
+      const first = json.findings.find((f: { ruleId: string }) => f.ruleId === 'SC-EXPOSURE-001');
+      expect(first.actual.extraMethods).toEqual(['POST']);
+      const guide = run('--guide', language);
+      expect(guide.status, guide.stderr).toBe(1);
+      expect(guide.stdout).toContain(language === 'ja' ? '仕様にないHTTPメソッド' : 'Policy allows undeclared methods');
+      expect(guide.stdout).toContain('/health');
+      expect(guide.stdout).toContain('POST');
+      expect(guide.stdout).toContain('#/request/allow_methods');
+      expect(guide.stdout).toContain(first.instanceId);
+      expect(sarif.runs[0].results[0].partialFingerprints['securityContractFinding/v1']).toBe(first.instanceId);
+      expect(guide.stdout.split('\n').length).toBeLessThan(24);
+      const summary = run('--guide', language, '--format', 'github-summary', '--fail-on', 'never');
+      expect(summary.status, summary.stderr).toBe(0);
+      expect(summary.stdout).toContain(language === 'ja' ? '確認専用' : 'report only');
+      expect(summary.stdout).toContain('[contract-diff.json](./contract-diff.json)');
+      expect(summary.stdout).toContain('[cdn-security.sarif](./cdn-security.sarif)');
+      expect(summary.stdout).toContain('instanceId');
+      expect(summary.stdout).toContain('securityContractFinding/v1');
+      expect(run('--guide', language, '--format', 'json').status).toBe(2);
+      expect(run('--guide', language, '--format', 'sarif').status).toBe(2);
+      expect(run('--guide', language, '--include-suppressed').status).toBe(2);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('rejects an unsupported guide language before analysis', () => {
+    const result = spawnSync(process.execPath, [path.resolve('bin/cli.js'), 'contract', 'diff', '--guide', 'invalid'], { encoding: 'utf8' });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('CONTRACT_DIFF_GUIDE_INVALID');
+  });
+
   test('the CLI surfaces ignored method lists through lint, capabilities and both builds', () => {
     const { policyPath, root } = workspace();
     const cli = path.resolve('bin/cli.js');

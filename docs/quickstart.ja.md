@@ -198,6 +198,8 @@ cp node_modules/cdn-security-framework/examples/openapi/openapi.yaml openapi.yam
 
 期待exit0。`--fail-on never`はfindingをreviewするこのデモの終了条件で、本番CIのgate設定を弱める指示ではありません。candidateと`.meta.json`はreview-onlyで、active policyの上書き・自動merge/applyはありません。差分と省略理由を人が確認します。[OpenAPI詳細](openapi-integration.ja.md)のrepository用手順と、このconsumer手順は区別してください。Source Analyzer coreはExperimentalなprogrammatic APIで、標準Source-aware CLIはPlannedです。
 
+初回は最後の `contract diff` に `--guide ja` を追加すると、重要度順の先頭1件を日本語で確認できます。ルールとルートを見て、期待値・実際の設定・根拠を照合してください。判定には全件が使われます。[詳細レポートの保存方法](cli.ja.md#contract-diff)も参照してください。
+
 ## 6. migrationのpreview・明示保存
 
 以下は使い捨ての単一v1 fixtureです。既存ファイルがあればexclusive作成は失敗します。

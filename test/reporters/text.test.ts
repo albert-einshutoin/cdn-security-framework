@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 const { diffSecurityContracts } = require('../../contract') as typeof import('../../src/contract');
-const { renderUnifiedContractDiffText } = require('../../reporters/text') as typeof import('../../src/reporters/text');
+const { renderFirstFinding, renderUnifiedContractDiffText } = require('../../reporters/text') as typeof import('../../src/reporters/text');
 
 function reportFixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-text-'));
@@ -77,6 +77,10 @@ describe('Unified contract text reporter', () => {
     expect(text).toContain('not evaluated:');
     expect(text).toContain('policy.request.header_limits:partial');
     expect(text.endsWith('\n')).toBe(true);
+    const guide = renderFirstFinding(report, 'ja');
+    expect(guide).toContain('指摘 0件');
+    expect(guide).toContain('未評価・不明');
+    expect(guide).not.toMatch(/先頭1件|instanceId/);
   });
 
   test('keeps findings stable and does not leak query, control, or secret values', () => {
@@ -109,6 +113,12 @@ describe('Unified contract text reporter', () => {
     expect(output).toContain('GET /users');
     expect(output).toContain('unsupported');
     expect(output).not.toContain('\u001b]');
+    for (const language of ['ja', 'en'] as const) {
+      const guide = renderFirstFinding(report, language);
+      expect(guide).toContain('ERROR SC-TST-002');
+      expect(guide).not.toMatch(/SC-TST-001|super-secret|\u001b/);
+      expect(guide).toContain('openapi.yaml#/paths/~1users/get');
+    }
 
     const headerCredential = { ...first, message: 'authorization: Basic Zm9vOmJhcg==' };
     const headerOutput = renderUnifiedContractDiffText({ ...report, findings: [headerCredential] });

@@ -49,7 +49,9 @@ npx cdn-security contract diff \
 ```
 
 - `--openapi`, `--policy`, and `--target aws|cloudflare` are required. All inputs and local references must stay inside `--workspace-root`.
-- `--format text|json|sarif` defaults to text. JSON follows [`contract-diff-report-v1.schema.json`](../schemas/contract-diff-report-v1.schema.json). SARIF emits deterministic SARIF 2.1.0 for CI consumers. Both machine formats exclude timestamps, absolute paths, raw specifications, and secrets.
+- `--format text|json|sarif|github-summary` defaults to text. JSON follows [`contract-diff-report-v1.schema.json`](../schemas/contract-diff-report-v1.schema.json). SARIF emits deterministic SARIF 2.1.0 for CI consumers. Both machine formats exclude timestamps, absolute paths, raw specifications, and secrets.
+- `--guide en` or `--guide ja` shows the first text finding by severity with its `instanceId`. Omit the option for full details. The threshold always applies to the entire report.
+- `--format github-summary` shows up to ten findings. With `--guide` it includes local links. Write JSON and SARIF separately as `contract-diff.json` and `cdn-security.sarif` beside the Summary. The guide cannot be combined with JSON, SARIF or `--include-suppressed`.
 - `--exceptions` applies the existing Finding Exception contract. Pass `--environment <name>` when exceptions use `selector.environment`. Suppressed findings are counted but omitted unless `--include-suppressed` is set; in SARIF they are encoded as accepted external suppressions. Use `--current-date YYYY-MM-DD` to pin expiry evaluation for reproducible CI reports.
 - `--fail-on error|warning|never` defaults to `error`. Exit codes are `0` below threshold, `1` at or above threshold, `2` for input/configuration/safety errors, and `3` for unexpected internal errors.
 - `--out` writes only to an existing directory inside the workspace. Existing regular files require `--force`; policy, build output, and analyzed source files are protected. Run the command with exclusive control of the writable workspace: a same-user process with rename permission can relocate an already-open directory inode after validation.

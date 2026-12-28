@@ -49,7 +49,9 @@ npx cdn-security contract diff \
 ```
 
 - `--openapi`、`--policy`、`--target aws|cloudflare`は必須です。全inputとlocal refは`--workspace-root`内に限定されます。
-- `--format text|json|sarif`の既定はtextです。JSONは[`contract-diff-report-v1.schema.json`](../schemas/contract-diff-report-v1.schema.json)に従います。SARIFはCI向けに決定的なSARIF 2.1.0を出力します。どちらのmachine formatにもtimestamp、absolute path、raw specification、secretを含めません。
+- `--format text|json|sarif|github-summary`の既定はtextです。JSONは[`contract-diff-report-v1.schema.json`](../schemas/contract-diff-report-v1.schema.json)に従います。SARIFはCI向けに決定的なSARIF 2.1.0を出力します。どちらのmachine formatにもtimestamp、absolute path、raw specification、secretを含めません。
+- `--guide ja` または `--guide en` を指定すると、textでは重要度順の先頭1件と照合用の `instanceId` を表示します。全件の詳細は指定を外して確認します。判定対象は常に全件です。
+- `--format github-summary` は上位10件を表示します。`--guide` を併用するとローカル用リンクが付きます。同じフォルダにJSONを `contract-diff.json`、SARIFを `cdn-security.sarif` として別途出力してください。`--guide` はJSON、SARIF、`--include-suppressed` とは併用できません。
 - `--exceptions`は既存のFinding Exception契約を適用します。`selector.environment`を使う場合は`--environment <name>`を指定します。抑制件数は常に集計し、`--include-suppressed`指定時だけ抑制Finding本体を含めます。SARIFではaccepted external suppressionとして表現します。再現可能なCI reportでは`--current-date YYYY-MM-DD`で有効期限の評価日を固定します。
 - `--fail-on error|warning|never`の既定は`error`です。終了コードはthreshold未満が`0`、到達時が`1`、input/config/safety errorが`2`、予期しない内部errorが`3`です。
 - `--out`はworkspace内の存在するdirectoryにだけ出力します。既存regular fileの上書きには`--force`が必要で、Policy、build出力、解析したsource fileは保護されます。実行中は書込み可能なworkspaceを排他的に扱ってください。同一ユーザー権限でrename可能な別processは、検証済みでopen済みのdirectory inodeを検証後に移動できます。
