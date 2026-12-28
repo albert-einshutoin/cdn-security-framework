@@ -16,6 +16,7 @@ import {
 import { isPathWithinWorkspace, OpenApiAnalysisError } from '../../openapi';
 import { renderContractDiffGitHubSummary } from '../../reporters/github-summary';
 import { renderFindingsAsSarif } from '../../reporters/sarif';
+import { renderFirstFinding } from '../../reporters/text';
 
 interface ContractDiffCliOptions {
   openapi?: string;
@@ -25,6 +26,7 @@ interface ContractDiffCliOptions {
   currentDate?: string;
   environment?: string;
   format: string;
+  guide?: string;
   out?: string;
   failOn: string;
   includeSuppressed?: boolean;
@@ -105,6 +107,12 @@ function run(options: ContractDiffCliOptions): void {
       '--format must be text, json, sarif, or github-summary.',
     );
   }
+  const guide = options.guide;
+  if (guide !== undefined && ((guide !== 'ja' && guide !== 'en')
+    || !['text', 'github-summary'].includes(options.format) || options.includeSuppressed)) {
+    throw new ContractDiffCliError('CONTRACT_DIFF_GUIDE_INVALID',
+      '--guide requires en or ja, text or github-summary, and no --include-suppressed.');
+  }
   if (!CONTRACT_DIFF_FAIL_ON.includes(options.failOn as ContractDiffFailOn)) {
     throw new ContractDiffCliError('CONTRACT_DIFF_FAIL_ON_INVALID', '--fail-on must be error, warning, or never.');
   }
@@ -127,18 +135,19 @@ function run(options: ContractDiffCliOptions): void {
     includeSuppressed: options.includeSuppressed,
     workspaceRoot: options.workspaceRoot,
   });
-  const output = options.format === 'sarif'
-    ? `${JSON.stringify(renderFindingsAsSarif(execution.report), null, 2)}\n`
-    : options.format === 'github-summary'
-      ? renderContractDiffGitHubSummary(execution.report, {
-        failOn: options.failOn as ContractDiffFailOn,
-      })
-      : options.format === 'json' ? formatContractDiffJson(execution.report) : formatContractDiffText(execution.report, {
-        color: !options.out && Boolean(process.stdout.isTTY) && !('NO_COLOR' in process.env),
-      });
+  const { report } = execution;
+  const failOn = options.failOn as ContractDiffFailOn;
+  let output: string;
+  if (options.format === 'sarif') output = `${JSON.stringify(renderFindingsAsSarif(report), null, 2)}\n`;
+  else if (options.format === 'json') output = formatContractDiffJson(report);
+  else if (options.format === 'github-summary') output = renderContractDiffGitHubSummary(report, { failOn, guide });
+  else if (guide) output = renderFirstFinding(report, guide);
+  else output = formatContractDiffText(report, {
+    color: !options.out && Boolean(process.stdout.isTTY) && !('NO_COLOR' in process.env),
+  });
   if (options.out) writeOutput(outputTarget(options, execution.sourceIdentities, execution.workspace), output);
   else process.stdout.write(output);
-  process.exitCode = contractDiffExitCode(execution.report, options.failOn as ContractDiffFailOn);
+  process.exitCode = contractDiffExitCode(report, failOn);
 }
 
 export function registerContractDiffCommand(program: Command): void {
@@ -156,6 +165,7 @@ export function registerContractDiffCommand(program: Command): void {
     .option('--current-date <date>', 'Exception evaluation date in YYYY-MM-DD')
     .option('--environment <name>', 'Deployment environment for scoped finding exceptions')
     .option('--format <format>', 'Output format: text | json | sarif | github-summary', 'text')
+    .option('--guide <language>', 'First finding (text) or local report links (github-summary): en | ja')
     .option('--out <path>', 'Write the report inside the workspace')
     .option('--fail-on <severity>', 'Failure threshold: error | warning | never (report only)', 'error')
     .option('--include-suppressed', 'Include suppressed findings in the report')

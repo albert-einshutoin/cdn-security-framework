@@ -24,7 +24,9 @@ rm -rf candidate/consumer/node_modules
 
 ## 評価者の操作 — 最初のコマンドから計測
 
-説明は[日本語Quickstart](../../docs/quickstart.ja.md)を参照してください。担当者が未installのconsumerを確認後、`candidate/consumer`で以下を実行します。各stepの開始/終了、exit、迷い、補助を記録します。本番secretは使いません。
+**外側の`consumer`から開始します。** 最初のコマンドで一度だけ`candidate/consumer`に移動します。事前に移動しないでください。[日本語Quickstart](../../docs/quickstart.ja.md)の準備は完了しています。各操作の開始・終了時刻、終了コード、迷った点、補助を記録してください。実際の認証情報は使いません。
+
+**差分の読み方**　`--guide ja` は重要度順の先頭1件を日本語で表示します。ルールIDと対象ルートを見て、期待値と実際の設定を比較し、根拠の行で該当箇所を確かめてください。初めて有用な指摘を理解した時点を記録します。Summaryを読み終えた時点で計時を止め、最後のハッシュ確認へ進みます。
 
 ```bash
 cd candidate/consumer
@@ -49,7 +51,7 @@ node node_modules/cdn-security-framework/scripts/policy-lint.js policy/openapi.c
 ./node_modules/.bin/cdn-security build --policy policy/openapi.candidate.yml \
   --target aws --out-dir dist/candidate
 ./node_modules/.bin/cdn-security contract diff --openapi openapi.yaml \
-  --policy policy/security.yml --target aws --workspace-root . --fail-on never
+  --policy policy/security.yml --target aws --workspace-root . --guide ja --fail-on never
 mkdir reports
 ./node_modules/.bin/cdn-security contract diff --openapi openapi.yaml \
   --policy policy/security.yml --target aws --workspace-root . --format json \
@@ -58,7 +60,7 @@ mkdir reports
   --policy policy/security.yml --target aws --workspace-root . --format sarif \
   --fail-on never --out reports/cdn-security.sarif
 ./node_modules/.bin/cdn-security contract diff --openapi openapi.yaml \
-  --policy policy/security.yml --target aws --workspace-root . --format github-summary \
+  --policy policy/security.yml --target aws --workspace-root . --format github-summary --guide ja \
   --fail-on never --out reports/github-summary.md
 cat reports/github-summary.md
 node - <<'JS'
@@ -73,7 +75,9 @@ console.log('Active OpenAPI and Policy SHA-256 unchanged.');
 JS
 ```
 
-上記の期待exitは0です。`--fail-on never`はFindingを読むdemoのためで、**本番CI gateの設定ではありません**。`openapi inspect`は5 operationを示します。candidateと`.meta.json`は別のreview用成果物で、active `policy/security.yml`と`openapi.yaml`は不変です。`dist/aws/edge`と`dist/aws/infra`はローカル生成物でdeployではありません。Textの`ERROR`/`WARNING`を一つ選び、rule、route、根拠をJSON/SARIFで探してください。Summaryは件数と上位10件を示し、残りはJSON/SARIF artifact参照です。unknown/unsupported/unboundedを安全な許可判定にしません。
+全操作の期待終了コードは0です。`--fail-on never` は確認専用です。本番の判定には使わないでください。`openapi inspect` の操作数は5件です。候補と `.meta.json` はレビュー用に別途生成され、現行ポリシーとOpenAPIの入力は変わりません。`dist/aws/edge` と `dist/aws/infra` はローカルの出力です。手順9と20はファイルそのもののSHA-256を照合します。通常の差分表示にある解析後のダイジェストとは対象が異なります。
+
+**詳細の確認**　`reports/github-summary.md` には件数と上位10件が表示されます。Markdownビューアでは同じフォルダへのリンクを開けます。ターミナルで読んだ場合は `reports/contract-diff.json` と `reports/cdn-security.sarif` を開いてください。テキストで選んだ1件の `instanceId` をJSONで検索し、SARIFの `partialFingerprints` 内の `securityContractFinding/v1` と照合します。JSONの `evidence` とSARIFの `locations`・`relatedLocations` でルール、ルート、根拠を確認してください。未評価・不明な項目の安全性は判定できません。
 
 計測後、Text diffを`--fail-on never`なしで再実行すると、同fixtureの`--fail-on error`は期待exit1です。これは正常な拒否であり、無条件`set -e` scriptの中へ入れません。migration preview/保存/backupと公開1.4.0の隔離rollbackは[Quickstartの別節](../../docs/quickstart.ja.md)にあり、時間も別欄です。本番rollbackやdeployの承認ではありません。
 

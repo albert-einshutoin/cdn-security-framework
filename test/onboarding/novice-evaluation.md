@@ -6,7 +6,7 @@ For a novice evaluation, give this sheet to a person who did not implement the c
 
 **Evaluator class.** The owner's `CSF_H01_ASSESSED_V1` record on [#890](https://github.com/albert-einshutoin/cdn-security-framework/issues/890) must state `"evaluatorClass"`, and the release verifier accepts only two values. Use `novice` only for a person who did not implement the candidate, as above. Use `maintainer` when the owner or another implementer performs the timed walkthrough on the exact candidate: this is a maintainer walkthrough, not novice evidence, and novice Finding comprehension and the novice ten-minute target stay unconfirmed (tracked in [#545](https://github.com/albert-einshutoin/cdn-security-framework/issues/545)). A missing value or any other value, including an AI walkthrough or an implementer's rehearsal, fails the gate, as does a record in which any one object, at any depth, repeats a key (for example two `evaluatorClass` entries in the same object); the same key in two different objects is allowed. An AI walkthrough may be attached only as supplementary evidence outside the record. The verifier cannot prove who performed a session: `novice` is the owner's statement and carries no stronger provenance than the owner record itself.
 
-This evaluates the local first-run path from an empty consumer through a useful Contract Diff finding and local GitHub Summary. It does not deploy, call GitHub APIs, use cloud credentials, or accept the release. Use synthetic examples only. Node.js must be **20.17.0, 22, or 24**; record the exact `node --version` and `npm --version`. Node 18.20.8 and 20.16.0 are expected to be rejected. Published1.4.0 uses schema1; this unpublished candidate displays `--version` **2.0.0-rc.0** and requires Policy schema2. Version alone is insufficient: verify the main artifact identity before evaluation.
+This evaluates the local first-run path from an empty consumer through a useful Contract Diff finding and local GitHub Summary. It does not deploy, call GitHub APIs, use cloud credentials, or accept the release. Use synthetic examples only. Node.js must be **20.17.0, 22, or 24**; record the exact `node --version` and `npm --version`. Node 18.20.8 and 20.16.0 are expected to be rejected. Published 1.4.0 uses schema1; this unpublished candidate displays `--version` **2.0.0-rc.0** and requires Policy schema2. Version alone is insufficient: verify the main artifact identity before evaluation.
 
 ## Facilitator preparation — outside the ten-minute clock
 
@@ -20,11 +20,13 @@ mkdir .npm-cache
 rm -rf candidate/consumer/node_modules
 ```
 
-The timed `npm ci` uses the same verified producer lock/tgz as Quickstart section1, adding `--offline` and the prepared cache to exclude download variance. Record the different flags; this is not byte-for-byte execution of the online command. No repository source, global install, `NODE_PATH`, or development `node_modules` is permitted. `npm --offline` alone does not prove all child-process networking is blocked; CI uses an OS network namespace.
+The timed `npm ci` uses the same verified producer lock/tgz as Quickstart section 1, adding `--offline` and the prepared cache to exclude download variance. Record the different flags; this is not byte-for-byte execution of the online command. No repository source, global install, `NODE_PATH`, or development `node_modules` is permitted. `npm --offline` alone does not prove all child-process networking is blocked; CI uses an OS network namespace.
 
 ## Evaluator instructions — start the clock at the first command
 
-Open the matching [English Quickstart](../../docs/quickstart.md) for explanations. Execute these commands in `candidate/consumer` after the facilitator confirms the directory is empty of installed dependencies. Record each step's start/end time, exit code, uncertainty, and any assistance. Use a terminal with no real secrets.
+**Start in the outer `consumer` directory.** The first command enters `candidate/consumer` once. Do not change directories beforehand. The facilitator has completed the preparation in the [English Quickstart](../../docs/quickstart.md). Record each step's start and end times, exit code, uncertainty and assistance. Use only the synthetic values below.
+
+**Reading the diff**  `--guide en` shows the first finding by severity. Check the rule ID and route, compare Expected with Actual and follow the Evidence references. Record when you understand the first useful finding. Stop the clock after reading the Summary, then run the final hash check.
 
 ```bash
 cd candidate/consumer
@@ -49,7 +51,7 @@ node node_modules/cdn-security-framework/scripts/policy-lint.js policy/openapi.c
 ./node_modules/.bin/cdn-security build --policy policy/openapi.candidate.yml \
   --target aws --out-dir dist/candidate
 ./node_modules/.bin/cdn-security contract diff --openapi openapi.yaml \
-  --policy policy/security.yml --target aws --workspace-root . --fail-on never
+  --policy policy/security.yml --target aws --workspace-root . --guide en --fail-on never
 mkdir reports
 ./node_modules/.bin/cdn-security contract diff --openapi openapi.yaml \
   --policy policy/security.yml --target aws --workspace-root . --format json \
@@ -58,7 +60,7 @@ mkdir reports
   --policy policy/security.yml --target aws --workspace-root . --format sarif \
   --fail-on never --out reports/cdn-security.sarif
 ./node_modules/.bin/cdn-security contract diff --openapi openapi.yaml \
-  --policy policy/security.yml --target aws --workspace-root . --format github-summary \
+  --policy policy/security.yml --target aws --workspace-root . --format github-summary --guide en \
   --fail-on never --out reports/github-summary.md
 cat reports/github-summary.md
 node - <<'JS'
@@ -73,7 +75,9 @@ console.log('Active OpenAPI and Policy SHA-256 unchanged.');
 JS
 ```
 
-Expected: the commands above exit 0 because `--fail-on never` is a review demo, **not** the production CI gate. `openapi inspect` reports five operations. The candidate and `.meta.json` are separate review artifacts; active `policy/security.yml` and `openapi.yaml` remain unchanged. Both `dist/aws/edge` and `dist/aws/infra` are local generated files. Read one `ERROR`/`WARNING` line from Text and find its rule, route, and evidence in JSON/SARIF. Summary shows counts and only its top ten findings, with remaining findings linked to the JSON/SARIF artifacts. Unknown/unsupported/unbounded input is not an allow decision.
+All commands above should exit 0. Use `--fail-on never` only for this review demo. Keep the production gate enabled. Expect five operations from `openapi inspect`. The candidate and its `.meta.json` are separate review files. The active policy and OpenAPI input stay unchanged. Both `dist/aws/edge` and `dist/aws/infra` contain local output. Steps 9 and 20 compare the SHA-256 of the original files. The full diff displays digests of the analyzed inputs.
+
+**Review the evidence**  `reports/github-summary.md` shows counts and up to ten findings. Open its sibling links in a Markdown viewer. In a terminal, open `reports/contract-diff.json` and `reports/cdn-security.sarif` directly. Find the text finding's `instanceId` in JSON and match it to `securityContractFinding/v1` under SARIF `partialFingerprints`. Compare the rule, route and JSON `evidence` against SARIF `locations` and `relatedLocations`. Omitted or unknown comparisons cannot establish safety.
 
 To observe the real finding gate after the timed walkthrough, repeat the Text diff **without** `--fail-on never`; on this fixture `--fail-on error` should exit 1. Do not put this expected rejection inside an unconditional `set -e` script. Migration preview/save/backup and isolated published-1.4.0 rollback are [separate Quickstart sections](../../docs/quickstart.md) and separate time fields; no production rollback or deploy is approved here.
 

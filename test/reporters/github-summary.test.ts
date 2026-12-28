@@ -97,6 +97,16 @@ describe('GitHub Step Summary reporter', () => {
     })).toBe(renderContractDiffGitHubSummary(input));
   });
 
+  test('keeps coverage, threshold, truncation and local navigation explicit in the Japanese guide', () => {
+    const summary = renderContractDiffGitHubSummary(report(), { guide: 'ja' });
+    expect(summary).toContain('判定失敗');
+    expect(summary).toContain('未評価・不明な比較が1件');
+    expect(summary).toContain('ほか3件');
+    expect(summary).toContain('指摘の例外設定が期限切れです');
+    expect(summary).not.toContain('raw-secret');
+    expect(renderContractDiffGitHubSummary(report())).not.toContain('](./');
+  });
+
   test('uses the selected failure threshold for the gate status', () => {
     const input = report();
     const warningsOnly = {

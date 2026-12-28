@@ -31,6 +31,13 @@ for (const [language, suffix] of [['EN', ''], ['JA', '.ja']]) {
   assert.ok(sheet.includes('2.0.0-rc.0') && !sheet.includes('PR_HEAD_SHA'), language + ': candidate identity');
   assert.ok(sheet.includes('Source / harness / tree / main run / attempt / ZIP / tgz / consumer-lock SHA-256; Node/npm; OS/filesystem'), language + ': observation identity');
   assert.ok(sheet.includes(language === 'EN' ? '**Not performed**' : '**未実施**'), language + ': H01 remains blank');
+  const walkthrough = bashBlocks(sheet).at(-1)!;
+  assert.ok(sheet.includes(language === 'EN' ? 'Start in the outer `consumer`' : '外側の`consumer`から開始'), language + ': starting directory');
+  assert.ok(walkthrough.startsWith('cd candidate/consumer\nnpm ci --offline '), language + ': enter the consumer once before install');
+  assert.deepEqual(walkthrough.match(/--guide \S+/g), Array(2).fill('--guide ' + language.toLowerCase()));
+  for (const file of ['contract-diff.json', 'cdn-security.sarif', 'github-summary.md']) {
+    assert.ok(walkthrough.includes('--out reports/' + file), language + ': reports share a directory');
+  }
 }
 
 // Execute the documented code, using synthetic independent GitHub records.

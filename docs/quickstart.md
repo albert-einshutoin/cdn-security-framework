@@ -199,6 +199,8 @@ cp node_modules/cdn-security-framework/examples/openapi/openapi.yaml openapi.yam
 
 Expect exit0. `--fail-on never` keeps this finding-review demo non-blocking; it is not advice to weaken a production CI gate. Candidate and `.meta.json` are review-only; active Policy is not overwritten, merged or applied. Review differences and omissions manually. Distinguish the repository workflow in the [OpenAPI guide](openapi-integration.md) from these consumer commands. Source Analyzer core is an Experimental programmatic API; standard Source-aware CLI remains Planned.
 
+For a first review, add `--guide en` to the last `contract diff` command. Examine the rule, route, expected and actual values, and evidence for the first finding by severity. All findings still count towards the threshold. See [saving detailed reports](cli.md#contract-diff).
+
 ## 6. Migration preview and explicit save
 
 Use this disposable single-file v1 fixture. Exclusive creation fails if these files already exist:

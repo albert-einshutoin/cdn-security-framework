@@ -200,6 +200,58 @@ function findingLines(finding: SecurityFindingV1, color: boolean): string[] {
   ];
 }
 
+// Translate the diagnostic, never the identifiers or evidence used to look it up.
+export function japaneseFinding(finding: SecurityFindingV1): string {
+  const warning = finding.severity === 'warning';
+  switch (finding.ruleId) {
+    case 'SC-EXPOSURE-001': return warning ? '監視モードでは仕様にないHTTPメソッドも通過します' : '共通設定が仕様にないHTTPメソッドを許可しています';
+    case 'SC-EXPOSURE-002': return warning ? '強制モードにすると仕様上の操作が拒否されます' : '仕様上の操作がポリシーで拒否されます';
+    case 'SC-EXPOSURE-003': return 'パスの前方一致が仕様外のルートにも適用される可能性があります';
+    case 'SC-INVENTORY-002': return 'ポリシーの完全一致ルートが仕様にありません';
+    case 'SC-AUTHN-001': return '仕様上の認証がエッジで強制されていません';
+    case 'SC-AUTHN-002': return '公開操作にエッジで認証を求めています';
+    case 'SC-AUTHN-003': return '仕様とエッジで認証情報の形式が異なります';
+    case 'SC-AUTHN-004': return '認証方式の互換性を確認できません';
+    case 'SC-REQUEST-001': return '仕様上の必須ヘッダーをエッジで確認していません';
+    case 'SC-REQUEST-002': return warning ? '仕様にないヘッダーを要求する場合があります' : 'エッジが仕様にないヘッダーを要求しています';
+    case 'SC-REQUEST-003': return 'エッジではContent-Typeの適合性を強制できません';
+    case 'SC-REQUEST-004': return 'ルート別のHTTPメソッド制限は適用されません';
+    case 'SC-LIMIT-001': return warning ? '上限により仕様内のリクエストが拒否される場合があります' : '上限が仕様上の必要量を下回っています';
+    case 'SC-LIMIT-002': return '上限が推奨値を大幅に上回っています';
+    case 'SC-GOV-001': return '指摘の例外設定が期限切れです';
+    case 'SC-GOV-002': return '使われていない例外設定があります';
+    case 'SC-GOV-003': return '複数の例外設定が同じ指摘に一致しています';
+    default: return `未翻訳の指摘（原文） ${finding.title}`;
+  }
+}
+
+export function renderFirstFinding(report: ContractDiffReportV1, language: 'en' | 'ja'): string {
+  const ja = language === 'ja';
+  const { total, error, warning, info, suppressed } = report.summary;
+  const [first] = sortFindings([...report.findings, ...report.exceptionDiagnostics]);
+  const omitted = report.omittedComparisons.length;
+  const lines = [
+    ja ? `指摘 ${total}件（エラー ${error}、警告 ${warning}、情報 ${info}） 抑止 ${suppressed}件`
+      : `Findings: ${total} (error=${error} warning=${warning} info=${info}) suppressed=${suppressed}`,
+    ja ? `未評価・不明な比較 ${omitted}件。`
+      : `Omitted or unknown comparisons: ${omitted}.`,
+  ];
+  if (first) {
+    lines.push(ja ? '重要度順の先頭1件' : 'First finding by severity',
+      `${first.severity.toUpperCase()} ${terminalText(first.ruleId)} [${terminalText(first.confidence)}] ${routeText(first)}`,
+      terminalText(ja ? japaneseFinding(first) : first.title));
+    if (first.expected !== undefined) lines.push(`${ja ? '期待値' : 'Expected'}  ${safeValueText(first.expected)}`);
+    if (first.actual !== undefined) lines.push(`${ja ? '実際の設定' : 'Actual'}  ${safeValueText(first.actual)}`);
+    for (const evidence of boundedEvidence(first.evidence)) {
+      lines.push(`${ja ? '根拠' : 'Evidence'}  ${evidenceText(evidence)}`);
+    }
+    if (first.evidence.length > MAX_ARRAY_ITEMS) lines.push('[TRUNCATED]');
+    lines.push(`instanceId  ${terminalText(first.instanceId)}`);
+  }
+  lines.push(ja ? '全件と詳細は --guide を外して確認してください。' : 'Remove --guide for the full report.');
+  return lines.join('\n') + '\n';
+}
+
 type AppendLine = (line: string) => boolean;
 
 function appendFindingSection(
