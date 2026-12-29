@@ -140,4 +140,5 @@ See [features/README.md](./features/README.md):
 - **`--out` / input path outside the workspace**: `openapi` and `contract` only accept paths inside `--workspace-root` (default `.`). The script copies the example into its output directory and runs there.
 - **`Cannot find module .../bin/cli.js` inside a suite**: something removed the build output during the run. Do not run two suites or a build in the same checkout at once.
 - **`... leave(s) the working tree clean` FAILs listing files you changed**: the clean-tree checks compare against `HEAD`, so any uncommitted edit, including one to this skill, fails them. Commit or set the edit aside before driving.
+- **`VERIFY_DIR` inside the repository or under an outer project tree**: `VERIFY_DIR` must sit outside the checkout under test (see [Test suites](./features/test-suites.md#gotchas)), because `harness.sh` sets `TMPDIR="$VERIFY_DIR/tmp"` and several tests assume `os.tmpdir()` is not inside a Git repository, `package.json` tree or hoisted `node_modules/`.
 - **npm 11 skips install scripts for `esbuild`, `fsevents`, `workerd`**: the packages still work (`npx workerd --version`). No action needed.
