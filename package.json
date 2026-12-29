@@ -205,9 +205,9 @@
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",
     "c8": "^11.0.0",
-    "json-schema-to-typescript": "^16.0.0",
+    "json-schema-to-typescript": "^17.0.2",
     "vitest": "^5.1.2",
-    "workerd": "1.20261216.1"
+    "workerd": "1.20261223.1"
   },
   "overrides": {
     "test-exclude@8.0.0": {
