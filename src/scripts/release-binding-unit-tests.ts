@@ -13,7 +13,7 @@ const final = {
   source: 'a'.repeat(40), tree: 'b'.repeat(40), run: '123', attempt: '1',
   sha256: 'c'.repeat(64), lockSha256: 'd'.repeat(64),
 };
-const rcPackage = { name: 'cdn-security-framework', version: '1.4.0', dependencies: { ajv: '8.0.0' }, scripts: { test: 'node test.js' }, exports: { '.': './index.js' } };
+const rcPackage = { name: 'cdn-security-framework', version: '2.0.0-rc.0', dependencies: { ajv: '8.0.0' }, scripts: { test: 'node test.js' }, exports: { '.': './index.js' } };
 const finalPackage = { ...rcPackage, version: '2.0.0' };
 const rcLock = { name: rcPackage.name, version: rcPackage.version, packages: { '': { name: rcPackage.name, version: rcPackage.version }, 'node_modules/ajv': { version: '8.0.0' } } };
 const finalLock = { ...rcLock, version: finalPackage.version, packages: { ...rcLock.packages, '': { ...rcLock.packages[''], version: finalPackage.version } } };
@@ -215,9 +215,23 @@ const h01WithClass = (evaluatorClass: unknown) => {
 };
 assert.equal(verifyH01Evidence(input().approval, h01WithClass('maintainer'), 'albert-einshutoin/cdn-security-framework'), 'maintainer');
 assert.equal(verifyH01Evidence(input().approval, h01WithClass('novice'), 'albert-einshutoin/cdn-security-framework'), 'novice');
+const ai = h01WithClass('ai');
+const { approval, repository } = input();
+assert.equal(verifyH01Evidence(approval, ai, repository), 'ai');
+for (const other of [{ tag: 'v2.0.1' }, { packageVersion: '2.0.1' }]) {
+  assert.throws(() => verifyH01Evidence({ ...approval, ...other }, ai, repository), /AI.*2\.0\.0/);
+}
+assert.throws(() => verifyH01Evidence(approval, { ...ai, user: { login: 'other' } }, repository), /owner-confirmed/);
+assert.throws(() => verifyH01Evidence(approval, { ...ai, author_association: 'MEMBER' }, repository), /repository owner/);
+for (const field of ['en', 'ja', 'finalDiffImpact', 'rcSource', 'rcSha256', 'finalSource', 'finalSha256', 'finalChangedPaths']) {
+  const record = JSON.parse(ai.body.slice('CSF_H01_ASSESSED_V1\n'.length));
+  delete record[field];
+  const incomplete = { ...ai, body: `CSF_H01_ASSESSED_V1\n${JSON.stringify(record)}` };
+  assert.throws(() => verifyH01Evidence(approval, incomplete, repository), { name: 'AssertionError' }, field);
+}
 for (const [label, value] of [
   ['missing evaluator class', undefined], ['null evaluator class', null], ['unknown evaluator class', 'expert'],
-  ['AI walkthrough class', 'ai'], ['AI walkthrough class (long form)', 'ai-walkthrough'], ['implementer rehearsal class', 'rehearsal'],
+  ['uppercase AI class', 'AI'], ['padded AI class', 'ai '], ['AI walkthrough class (long form)', 'ai-walkthrough'], ['implementer rehearsal class', 'rehearsal'],
   ['case variant class', 'Novice'], ['padded class', ' novice'], ['array class', ['novice']],
 ] as const) {
   assert.throws(() => verifyH01Evidence(input().approval, h01WithClass(value), 'albert-einshutoin/cdn-security-framework'),
@@ -255,6 +269,7 @@ for (const body of ['null', '[]', '"novice"']) {
   assert.throws(() => verifyH01Evidence(input().approval, { ...h01, body: `CSF_H01_ASSESSED_V1\n${body}` }, 'albert-einshutoin/cdn-security-framework'),
     /invalid H01 assessment record/, `non-object record ${body}`);
 }
+assert.match(describeH01EvaluatorClass('ai'), /^H01_EVALUATOR_CLASS=ai: .*Human comprehension.*ten-minute.*unmeasured/);
 assert.match(describeH01EvaluatorClass('maintainer'), /^H01_EVALUATOR_CLASS=maintainer: .*not novice evidence/);
 assert.match(describeH01EvaluatorClass('novice'), /^H01_EVALUATOR_CLASS=novice: /);
 

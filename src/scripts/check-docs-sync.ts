@@ -161,7 +161,7 @@ export function checkDocsSync(repoRoot: string): void {
   assertIncludes(roadmapEn, '| Source-aware standard CLI | Planned v2.1.0 |', 'English Source-aware CLI status');
   assertIncludes(roadmapJa, '| Source-aware standard CLI | Planned v2.1.0 |', 'Japanese Source-aware CLI status');
   for (const [label, roadmap] of [['English', roadmapEn], ['Japanese', roadmapJa]] as const) {
-    assertIncludes(roadmap, '| v2.0 release preparation | Operational hardening / not RC GO |', `${label} release status`);
+    assertIncludes(roadmap, '| v2.0 release preparation | RC decision in #895 / publication separate |', `${label} release status`);
     assertIncludes(roadmap, 'Decision A', `${label} accepted major decision`);
     assertIncludes(roadmap, '| Policy schema 2 / migration | Implemented on main / unpublished |', `${label} schema2 status`);
     for (const issue of [529, 531, 533, 534, 536, 537, 539, 541, 542, 895, 571, 545, 1013, 1118, 1119, 1123]) {

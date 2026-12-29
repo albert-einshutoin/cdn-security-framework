@@ -20,10 +20,8 @@ type ApprovalComment = { id: number; body: string; user: { login: string }; auth
 type PackageIdentity = { name?: string; version?: string; publishConfig?: unknown; [key: string]: unknown };
 type LockIdentity = { version?: string; packages?: Record<string, { version?: string; [key: string]: unknown }>; [key: string]: unknown };
 const registry = 'https://registry.npmjs.org/';
-// Who ran the H01 walkthrough. Only these classes satisfy the gate; anything else (missing,
-// AI or rehearsal runs, other spellings) fails closed. The value is the owner's own claim:
-// the verifier cannot prove who a person is, so `novice` gains no provenance beyond the owner record.
-export const H01_EVALUATOR_CLASSES = ['novice', 'maintainer'] as const;
+// The owner attests to who ran both walkthroughs. This record cannot prove human comprehension.
+export const H01_EVALUATOR_CLASSES = ['novice', 'maintainer', 'ai'] as const;
 export type H01EvaluatorClass = typeof H01_EVALUATOR_CLASSES[number];
 const releasePaths = ['package.json', 'package-lock.json', 'CHANGELOG.md', 'CHANGELOG.ja.md'];
 
@@ -70,6 +68,9 @@ export function verifyPublishTarget(checkout: PackageIdentity, packed: PackageId
 }
 
 export function describeH01EvaluatorClass(evaluatorClass: H01EvaluatorClass): string {
+  if (evaluatorClass === 'ai') {
+    return 'H01_EVALUATOR_CLASS=ai: owner-confirmed EN/JA AI walkthroughs. Human comprehension and the ten-minute target remain unmeasured.';
+  }
   return evaluatorClass === 'novice'
     ? 'H01_EVALUATOR_CLASS=novice: owner-recorded novice EN/JA evaluation.'
     : 'H01_EVALUATOR_CLASS=maintainer: owner-recorded maintainer walkthrough; not novice evidence. Novice comprehension and the novice ten-minute target remain unconfirmed.';
@@ -131,6 +132,10 @@ export function verifyH01Evidence(approval: Approval, comment: ApprovalComment, 
   assert.equal(result.finalDiffImpact, 'assessed', 'final-candidate impact has not been assessed');
   const evaluatorClass = H01_EVALUATOR_CLASSES.find((value) => value === result.evaluatorClass);
   assert.ok(evaluatorClass, 'H01 evaluator class is missing or not accepted');
+  // The substitution decision in #895 applies to 2.0.0 only, including during release planning.
+  if (evaluatorClass === 'ai') {
+    assert.ok(approval.tag === 'v2.0.0' && approval.packageVersion === '2.0.0', 'AI walkthroughs are limited to 2.0.0');
+  }
   return evaluatorClass;
 }
 

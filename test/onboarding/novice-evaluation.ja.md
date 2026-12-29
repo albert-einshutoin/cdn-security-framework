@@ -1,10 +1,10 @@
-# JA 初学者評価シート — 未公開schema 2候補
+# JA 初回導入評価（H01）— 未公開schema 2候補
 
-**2.0.0 公開前の実施者はオーナー本人です。** 同じ候補で日英の手順を別々に計測して `maintainer` と記録します。初学者の実測は公開後の #545 で追跡します。
+**2.0.0 ではオーナーが確認したAI評価で本人の実測を代替できます。** 同じRCで日英の手順を別々に実施し、両方の記録を確認します。AI評価では人間の所要時間・理解度・10分目標は未測定です。初学者評価は公開後に [#545](https://github.com/albert-einshutoin/cdn-security-framework/issues/545) で追跡します。
 
-初学者評価では、このシートを候補の実装者以外の評価者へ渡してください。ownerまたは他の実装者が実施する場合は、maintainer walkthroughとしてのみ扱います（下記の**評価者区分**を参照）。担当者は、**最終main pushのsource/harness/tree/run/attempt、Actions ZIP digest、tgz SHA-256、consumer lock SHA-256**を同じ候補の信頼済み受入記録から記入します。実際の人間が実施するまで結果欄は空欄のままです。AI代理実行や実装者の再現を初学者の結果に置き換えません。
+同一候補の信頼済み受入記録から、成功した main push の source / harness / tree / run / attempt、Actions ZIP・tgz・consumer lock の SHA-256 を転記します。両言語でそれぞれ新しい環境を用意します。自動試験や準備だけでは評価済みにできません。
 
-**評価者区分。** ownerが[#890](https://github.com/albert-einshutoin/cdn-security-framework/issues/890)に記録する`CSF_H01_ASSESSED_V1`には`"evaluatorClass"`が必須で、release検証器が受け付ける値は2つだけです。`novice`は、上記のとおり候補を実装していない人が実施した場合に限ります。ownerまたは他の実装者が正確な候補で計測付きwalkthroughを実施した場合は`maintainer`とします。これはmaintainer walkthroughであり初学者の証拠ではなく、初学者のFinding理解と初学者の10分目標は未確認のままです（[#545](https://github.com/albert-einshutoin/cdn-security-framework/issues/545)で追跡）。値の欠落やその他の値は、AI walkthroughや実装者の再現を含めgateで不合格になります。どの階層でも、1つのobject内で同じkeyを重複して含む記録（例：同じobjectに`evaluatorClass`が2つ）も不合格です。別々のobjectに同じkeyがあるのは問題ありません。AI walkthroughは記録の外で補足証拠としてのみ添付できます。検証器は誰が実施したかを証明できません。`novice`はownerの申告であり、owner記録そのもの以上の出所保証はありません。
+**評価者区分**　オーナーが [#890](https://github.com/albert-einshutoin/cdn-security-framework/issues/890) に記録する `CSF_H01_ASSESSED_V1` の `evaluatorClass` は、2.0.0 の日英AI評価には `ai`、実装に関わらない初学者本人の実測には `novice`、オーナーや実装者本人の実測には `maintainer` を使います。両言語で同じ区分を使い、AIの結果は人間の実測欄に記入しません。最終候補を含む記録の条件は[公開手順](../../docs/supply-chain.ja.md)を参照してください。
 
 測定対象は、空consumerへのローカル導入から、有用なContract Diff Findingの理解とローカルGitHub Summaryまでです。deploy、GitHub API投稿、クラウドcredential、公開承認は含みません。入力はsynthetic例だけを使います。Node.js条件は **20.17.0、22、24**。`node --version`と`npm --version`の実値を記録します。18.20.8と20.16.0は期待どおり拒否される対象です。公開1.4.0はschema1、未公開候補の`--version`は **2.0.0-rc.0**、Policyはschema2です。versionだけで候補を識別せず、評価前にmain artifactを照合します。
 
@@ -12,7 +12,7 @@
 
 使い捨てPOSIX directory、Node 20.17.0/22/24、npm、`gh`、`unzip`を使います。[日本語Quickstartの第1節](../../docs/quickstart.ja.md#1-未公開schema2候補を空のconsumerへ導入)で、信頼済みmain runの受け渡し記録を使い、`Verified main source/harness/tree/run/attempt, Actions ZIP, tgz and consumer lock.`まで実行します。**末尾の`cd candidate/consumer`と`npm ci`の前で止めます。** GitHub run/commit/artifactとZIP/tgz/lockの実bytesを独立記録に照合し、metadata内の自己一致だけでは合格にしません。外側の`consumer`に留まり、`candidate/consumer`は`node_modules`・Policy・reportなしです。
 
-照合済みproducerの共通lockで専用npm cacheをonline準備します。これは人間の10分計測の外です。
+照合済みproducerの共通lockで専用npm cacheをonline準備します。これは導入の計測の外です。
 
 ```bash
 mkdir .npm-cache
@@ -81,20 +81,20 @@ JS
 
 計測後、Text diffを`--fail-on never`なしで再実行すると、同fixtureの`--fail-on error`は期待exit1です。これは正常な拒否であり、無条件`set -e` scriptの中へ入れません。migration preview/保存/backupと公開1.4.0の隔離rollbackは[Quickstartの別節](../../docs/quickstart.ja.md)にあり、時間も別欄です。本番rollbackやdeployの承認ではありません。
 
-## 空欄の観察フォーム — 1人・1言語・1候補
+## 記録用紙 — 1回の評価・1言語・1候補
 
-| 項目 | 人間による記入欄 |
+| 項目 | 記入欄 |
 |---|---|
 | 評価者ID（仮名）、日付、言語（JA） | **未実施** |
-| owner記録の評価者区分：`novice`または`maintainer` | **未実施** |
-| 開発・security経験、本ツールの利用経験 | **未実施** |
+| 評価者区分 `ai` / `novice` / `maintainer` | **未実施** |
+| 人間の場合のみ、開発・セキュリティ経験、本ツールの利用経験 | **未実施** |
 | Source / harness / tree / main run / attempt / ZIP / tgz / consumer-lock SHA-256; Node/npm; OS/filesystem | **未実施** |
 | 担当者のonline依存準備の開始/終了/所要時間 | **未実施** |
 | 初回導線の開始/終了、local Summaryまでの総時間 | **未実施** |
 | offline install、init/build、inspect、candidate/lint/build、Text Finding、JSON/SARIF/Summaryのstep時間・exit | **未実施** |
 | 最初の有用なFindingまでの時間、rule/route/evidence、評価者自身の説明と手動review判断 | **未実施** |
 | 詰まったstep、理由、文書の曖昧さ、補助内容と介入時点 | **未実施** |
-| 10分の初回導線目標：実測PASS/FAIL、または未計測 | **未計測** |
+| 人間の10分目標（AI評価時は未計測） | **未計測** |
 | migration/rollbackの任意rehearsal時間と結果（初回計測外） | **未実施** |
 | 入力Policy/OpenAPIの前後hash、生成物、privacy観察 | **未実施** |
 
