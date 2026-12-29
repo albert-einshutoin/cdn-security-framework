@@ -30,7 +30,7 @@ PASS: npm run test:cloudflare-http-e2e exits 0 and leaves the tree clean (<n>s)
 PASS: npm run test:unit exits 0 and leaves the tree clean (<n>s)
 PASS: npm run test:runtime exits 0 and leaves the tree clean (<n>s)
 PASS: npm run test:vitest exits 0 and leaves the tree clean (<n>s)
-PASS: vitest reports no failed tests ( Tests 1213 passed (1213))
+PASS: vitest reports no failed tests ( Tests 1217 passed (1217))
 PASS: npm run test:impact exits 0 and leaves the tree clean (<n>s)
 PASS: npm run test:release-matrix exits 0 and leaves the tree clean (<n>s)
 PASS: npm run test:determinism exits 0 and leaves the tree clean (<n>s)
@@ -43,7 +43,7 @@ SUMMARY: 14 pass, 0 fail, 0 skip
 
 ## Known failures
 
-None. On main `c9a96875`, all 12 suites passed in about 9 minutes, `npm run test:vitest` reported `Test Files 62 passed (62)` and `Tests 1213 passed (1213)`, and `npm run test:ci` exited 0 (measured 2026-12-28).
+None. On main `1b00a6cf`, all 12 suites passed in about 7 minutes, `npm run test:vitest` reported `Test Files 62 passed (62)` and `Tests 1217 passed (1217)`, and `npm run test:ci` exited 0 (measured 2026-12-29).
 
 ## Gotchas
 
