@@ -9,6 +9,20 @@
 
 ## [Unreleased]
 
+## [2.0.0]
+
+### 1.4.0 からの移行
+
+1. **複製した環境で始めます。** v1 ポリシーの原本、ロックファイル、ワークフローを保存し、Node.js 20.17.0 以降を使います。公開前は検証済みの 2.0.0 の tarball を使ってください。[クイックスタート](docs/quickstart.ja.md)の検証は旧候補 `2.0.0-rc.0` 専用で、今回の tarball は拒否されます。公開後は `cdn-security-framework@2.0.0` に固定します。
+2. **ポリシーを移行します。** 継承先を含めて schema 2 が必要です。`./node_modules/.bin/cdn-security --version` が `2.0.0` を返すことを確認します。`./node_modules/.bin/cdn-security migrate --policy policy/security.yml --target aws`（または `--target cloudflare`）でプレビューし、[手動で判断する項目](docs/schema-migration.ja.md)を確認します。`--write` を加えると元のバイト列を新規の `.v1.bak` に保存します。従来の difficulty 5/6 は 1〜4 から明示的に選び直します。AWS は `csp_nonce: true`（オリジンでの nonce 管理か Cloudflare に移行）、`jwt`、`signed_url` を拒否します。キャッシュ参照前の認証を確保し、保護対象の古いキャッシュを無効化するまでアクセスを遮断してください。難易度の自動引き下げや保護の自動解除はありません。切り替え前に `node node_modules/cdn-security-framework/scripts/policy-lint.js policy/security.yml` を実行し、対象環境向けにビルドします。
+3. **契約を確認します。** 必要に応じて `openapi inspect` を実行し、`openapi generate-policy` が別に作成した候補を確認して、既存ポリシーに対して `contract diff` を実行します。[指摘](docs/finding-reference.ja.md)を確認し、必要な場合に限り別ファイルで期限付きの例外を定義します。終了コードは 0 がしきい値未満、1 がしきい値以上、2 が入力・設定不正、3 が予期しない失敗です。[GitHub Actions のチェック](docs/ci-integration.ja.md)を試してから `--fail-on error` で必須にします。SARIF は通常は成果物として保存し、コードスキャンへの送信時のみ信頼できるジョブに `security-events: write` を付与します。
+4. **元に戻す場合**は、従来のワークフローとレポート読取処理を復元し、隔離環境で `cdn-security-framework@1.4.0` に固定して保存済みの v1 原本を戻します。旧版の Cloudflare ビルドには `esbuild@0.28.0` も必要です。デプロイ前に保護を再確認してください。自動逆変換はありません。
+
+### 既知の制約
+
+- [公開 API](docs/programmatic-api.ja.md) は 1.4.0 の公開パス 6 件を維持し、12 件を追加します。Security IR、Finding、Contract Diff レポートのスキーマは Policy schema 2 と独立してバージョン 1 を維持します。[信頼境界](docs/adr/0003-security-contract-trust-model.ja.md)と [OpenAPI 入力制限](docs/openapi-threat-model.ja.md)を確認してください。宣言やローカル検査だけでは本番の挙動やプロバイダー間の同等性を確認できません。ポリシーの自動適用・デプロイはありません。
+- NestJS の Source 解析は**実験的な API** です。Source 対応の標準 CLI は 2.1 で計画中です。内部のモデルや HTTP 検査は実環境での強制を証明しません。ポリシー合成やエディター連携は 2.0.0 の範囲外です。[ロードマップ](docs/ROADMAP.ja.md)も参照してください。
+
 ### Upgrade notes
 
 - `doctor` と `runDoctor` で入力ポリシーへの上書きを防ぎ、安全にレポートを保存できない場合は終了コード1を返します。保存が不要なら `--no-report` または `reportPath: null` を指定してください。TypeScript の公開型にも `outDir` を追加しました。[#1024](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024)
@@ -25,9 +39,7 @@
 - `openapi generate-policy` は既存fileを壊さずに候補policyとmetadata sidecarを書き出します。上書きには `--force` が必要です。[#383](https://github.com/albert-einshutoin/cdn-security-framework/pull/383)
 - `contract diff` がOpenAPI・policy・target capabilityをAllowed Surfaceと比較し、`text`、`json`、`sarif`（SARIF 2.1.0）、`github-summary` で報告します。終了コードは `--fail-on error|warning|never` で制御します。[#369](https://github.com/albert-einshutoin/cdn-security-framework/pull/369) [#371](https://github.com/albert-einshutoin/cdn-security-framework/pull/371) [#385](https://github.com/albert-einshutoin/cdn-security-framework/pull/385) [#386](https://github.com/albert-einshutoin/cdn-security-framework/pull/386) [#387](https://github.com/albert-einshutoin/cdn-security-framework/pull/387) [#389](https://github.com/albert-einshutoin/cdn-security-framework/pull/389) [#390](https://github.com/albert-einshutoin/cdn-security-framework/pull/390) [#391](https://github.com/albert-einshutoin/cdn-security-framework/pull/391) [#1000](https://github.com/albert-einshutoin/cdn-security-framework/pull/1000) [#1001](https://github.com/albert-einshutoin/cdn-security-framework/pull/1001) [#1002](https://github.com/albert-einshutoin/cdn-security-framework/pull/1002)
 - 管理されたfinding例外（`contract diff --exceptions`）はowner・理由・期限を必須とします。[#388](https://github.com/albert-einshutoin/cdn-security-framework/pull/388)
-- NestJSのsource解析（TypeScript loader、route、認証metadata）と、Source↔OpenAPI・Source↔Policyのdrift finding。[#392](https://github.com/albert-einshutoin/cdn-security-framework/pull/392) [#394](https://github.com/albert-einshutoin/cdn-security-framework/pull/394) [#395](https://github.com/albert-einshutoin/cdn-security-framework/pull/395) [#396](https://github.com/albert-einshutoin/cdn-security-framework/pull/396) [#401](https://github.com/albert-einshutoin/cdn-security-framework/pull/401) [#402](https://github.com/albert-einshutoin/cdn-security-framework/pull/402) [#403](https://github.com/albert-einshutoin/cdn-security-framework/pull/403)
 - package export subpath `./contract`、`./contract/security-ir`、`./openapi`、`./recommendation`、`./source-analysis`、`./source/nestjs` と、これらのreportのJSON schema。[#371](https://github.com/albert-einshutoin/cdn-security-framework/pull/371) [#373](https://github.com/albert-einshutoin/cdn-security-framework/pull/373) [#377](https://github.com/albert-einshutoin/cdn-security-framework/pull/377) [#396](https://github.com/albert-einshutoin/cdn-security-framework/pull/396)
-- `advisory check` が `package.json` / `package-lock.json` を読みNext.jsのadvisoryを報告します。影響を受けるself-hosted Next.jsには `request.block.header_present: [x-middleware-subrequest]`（CVE-2025-29927）を候補として提示します。追加の5件は診断のみです（`nextjs-advisory-v2` catalog）。[#1121](https://github.com/albert-einshutoin/cdn-security-framework/pull/1121) [#1126](https://github.com/albert-einshutoin/cdn-security-framework/pull/1126)
 - `readiness --fail-on-weak-waf-baseline` と `firewall.waf.logging.missing` finding。[#160](https://github.com/albert-einshutoin/cdn-security-framework/pull/160)
 - readiness reportに読み取り専用の `wafRecommendations`。[#161](https://github.com/albert-einshutoin/cdn-security-framework/pull/161)
 - `visualize --format mermaid|html`。[#163](https://github.com/albert-einshutoin/cdn-security-framework/pull/163)
@@ -40,6 +52,8 @@
 
 ### Added (opt-in, experimental)
 
+- `advisory check` が `package.json` / `package-lock.json` を読みNext.jsのadvisoryを報告します。影響を受けるself-hosted Next.jsには `request.block.header_present: [x-middleware-subrequest]`（CVE-2025-29927）を候補として提示します。追加の5件は診断のみです（`nextjs-advisory-v2` catalog）。[#1121](https://github.com/albert-einshutoin/cdn-security-framework/pull/1121) [#1126](https://github.com/albert-einshutoin/cdn-security-framework/pull/1126)
+- NestJSのsource解析（TypeScript loader、route、認証metadata）と、Source↔OpenAPI・Source↔Policyのdrift finding。[#392](https://github.com/albert-einshutoin/cdn-security-framework/pull/392) [#394](https://github.com/albert-einshutoin/cdn-security-framework/pull/394) [#395](https://github.com/albert-einshutoin/cdn-security-framework/pull/395) [#396](https://github.com/albert-einshutoin/cdn-security-framework/pull/396) [#401](https://github.com/albert-einshutoin/cdn-security-framework/pull/401) [#402](https://github.com/albert-einshutoin/cdn-security-framework/pull/402) [#403](https://github.com/albert-einshutoin/cdn-security-framework/pull/403)
 - Cloudflare Free preflight: `node scripts/compile-cloudflare-waf.js --cloudflare-free [--cloudflare-free-inventory <file>]` がFreeの上限（custom rule 5件、rate-limit rule 1件、ruleset 1件）を強制します。`--allow-waf-approximation` では回避できません。[#1141](https://github.com/albert-einshutoin/cdn-security-framework/pull/1141)
 - Cloudflare Free static-site profile: `firewall.waf.cloudflare_static_site` と `policy/archetypes/cloudflare-free-static-site.yml`。`--cloudflare-free` が必要で、AWS・Worker targetと `readiness` は拒否します。[#1147](https://github.com/albert-einshutoin/cdn-security-framework/pull/1147)
 - 合成Cloudflare event JSONL向けの `analyze --format cloudflare-events`（上限1 MiB、1行8 KiB、1,000 event。部分的またはUNKNOWNの入力はexit 1）と、同梱の合成sample。[#1151](https://github.com/albert-einshutoin/cdn-security-framework/pull/1151)
@@ -50,7 +64,7 @@
 
 ### Changed
 
-- **破壊的変更・未公開候補:** Policy schema2をcanonicalとし、v1は明示migration adapterだけで受理します。既定previewで設定を保持し、difficulty5/6・AWS未対応auth/nonceは手動判断を要求。保存時は原本bytesのbackupを必須にします。[移行・rollback](docs/schema-migration.ja.md)。[#1033](https://github.com/albert-einshutoin/cdn-security-framework/pull/1033) [#1094](https://github.com/albert-einshutoin/cdn-security-framework/pull/1094)
+- **破壊的変更:** Policy schema2をcanonicalとし、v1は明示migration adapterだけで受理します。既定previewで設定を保持し、difficulty5/6・AWS未対応auth/nonceは手動判断を要求。保存時は原本bytesのbackupを必須にします。[移行・rollback](docs/schema-migration.ja.md)。[#1033](https://github.com/albert-einshutoin/cdn-security-framework/pull/1033) [#1094](https://github.com/albert-einshutoin/cdn-security-framework/pull/1094)
 - パス正規化の既定を secure-by-default に変更（slash 圧縮・dot 解決・認証の大文字小文字無視・曖昧エンコード拒否）。明示的な `false` で無効化可能。[#1094](https://github.com/albert-einshutoin/cdn-security-framework/pull/1094)
 - Cloudflare WAF の近似/未対応マッピングは既定で fail-closed。調査用途は `--allow-waf-approximation`。[#1094](https://github.com/albert-einshutoin/cdn-security-framework/pull/1094)
 - runtime依存: `js-yaml` 5 [#223](https://github.com/albert-einshutoin/cdn-security-framework/pull/223)、`esbuild` [#258](https://github.com/albert-einshutoin/cdn-security-framework/pull/258)、`typescript` [#396](https://github.com/albert-einshutoin/cdn-security-framework/pull/396)、`@types/node` [#1010](https://github.com/albert-einshutoin/cdn-security-framework/pull/1010)、`semver` [#1121](https://github.com/albert-einshutoin/cdn-security-framework/pull/1121)。
@@ -215,7 +229,8 @@
 
 ---
 
-[Unreleased]: https://github.com/albert-einshutoin/cdn-security-framework/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/albert-einshutoin/cdn-security-framework/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/albert-einshutoin/cdn-security-framework/compare/v1.4.0...v2.0.0
 [1.4.0]: https://github.com/albert-einshutoin/cdn-security-framework/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/albert-einshutoin/cdn-security-framework/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/albert-einshutoin/cdn-security-framework/compare/v1.1.0...v1.2.0
