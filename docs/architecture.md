@@ -24,7 +24,7 @@ Four independent truths are kept separate:
 No truth is treated as proof of another. Unsupported or partial analysis is
 reported as a finding for review rather than filled in by an assumption.
 
-Published: **1.4.0 / Policy schema 1**. The technical baseline checked on 2026-10-26 at main `31975ebcf9862ba040905c1a693fe17714b5a5fd` is **unpublished 2.0.0-rc.0 / Policy schema 2**, with explicit migration. [Candidate evidence](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024). H01 EN/JA is not performed; RC GO and publication remain pending.
+The published version is **1.4.0 / Policy schema 1**. The **unpublished 2.0.0-rc.0 / Policy schema 2** requires explicit migration. H01 allows owner-reviewed AI walkthroughs in English and Japanese for 2.0.0. See the [candidate audit](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024) and [decision for the specific RC](https://github.com/albert-einshutoin/cdn-security-framework/issues/895). Publication requires separate approval.
 
 ### Capability status
 

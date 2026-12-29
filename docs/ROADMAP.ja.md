@@ -31,7 +31,7 @@ finding として返します。Runtime に観測がないことは route 削除
 
 ## 3. 現行リリースと main の状態
 
-2026-10-26に照合した技術基準はmain `31975ebcf9862ba040905c1a693fe17714b5a5fd`です。公開済み **1.4.0 / Policy schema 1**、未公開 **2.0.0-rc.0 / Policy schema 2**、将来の正式 **2.0.0**は別状態です。[main artifactの独立照合](quickstart.ja.md#1-未公開schema2候補を空のconsumerへ導入)を使い、最終source/harness/tree/run/attempt/tgz/lockをpackage外の[#1024](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024)へ固定します。同梱docsへ最終tgz自身のhashを固定しません。
+公開済み **1.4.0 / Policy schema 1**、未公開 **2.0.0-rc.0 / Policy schema 2**、将来の正式 **2.0.0**は別状態です。[main artifactの独立照合](quickstart.ja.md#1-未公開schema2候補を空のconsumerへ導入)を使い、最終source/harness/tree/run/attempt/tgz/lockをpackage外の[#1024](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024)の監査と照合し、[#895](https://github.com/albert-einshutoin/cdn-security-framework/issues/895) に固定します。同梱docsへ最終tgz自身のhashを固定しません。
 
 下表の2026-09-22/main111f995へのlinkは過去の基盤実装の証拠です。追加した有界modelとlocal artifact検証は、それぞれ#1119/#1123の受入記録に範囲を固定しています。Phase全体の完了・実Cloud・H01・RC GO・公開へ拡大しません。
 
@@ -56,7 +56,7 @@ finding として返します。Runtime に観測がないことは route 削除
 | Auth/cache regression gate | Experimental / opt-in | 2つのコミットで [AWS / Cloudflare モデルの対応範囲](./auth-cache-supported-subset.ja.md) を比較。内部スクリプトは必須範囲が UNKNOWN なら通過させず、製品 CI では自動実行しません。 [#1157](https://github.com/albert-einshutoin/cdn-security-framework/pull/1157) [#1158](https://github.com/albert-einshutoin/cdn-security-framework/pull/1158) [#1185](https://github.com/albert-einshutoin/cdn-security-framework/pull/1185) |
 | Saved deployment evidence | Internal / experimental | [保存済みの記録](./architecture.ja.md) を成果物に紐付け、plan・apply・observe ごとに Cloudflare のカスタムルールと生成ルールを比較。実環境の状態は不明。 [#1139](https://github.com/albert-einshutoin/cdn-security-framework/pull/1139) [#1149](https://github.com/albert-einshutoin/cdn-security-framework/pull/1149) |
 | Local Edge benchmark | Opt-in / development only | [ローカルの予算と実環境の CPU](./benchmarks/cloudflare-edge-pilot.ja.md) は別計測。再計測は workerd のバージョンが不一致で、実環境は CPU データが不完全。どちらも INCONCLUSIVE。 [#1184](https://github.com/albert-einshutoin/cdn-security-framework/pull/1184) [#1187](https://github.com/albert-einshutoin/cdn-security-framework/pull/1187) [#1188](https://github.com/albert-einshutoin/cdn-security-framework/pull/1188) [#1196](https://github.com/albert-einshutoin/cdn-security-framework/pull/1196) |
-| v2.0 release preparation | Operational hardening / not RC GO | [#529](https://github.com/albert-einshutoin/cdn-security-framework/issues/529) / [#895](https://github.com/albert-einshutoin/cdn-security-framework/issues/895) |
+| v2.0 release preparation | RC decision in #895 / publication separate | [#529](https://github.com/albert-einshutoin/cdn-security-framework/issues/529) / [#895](https://github.com/albert-einshutoin/cdn-security-framework/issues/895) |
 
 ## 4. Version Release Train
 
@@ -64,7 +64,7 @@ Phaseはrelease版ではありません。v2.1後の版と日付は未採用で�
 
 | Release / phase | Canonical owner | Outcome | Entry / status |
 | --- | --- | --- | --- |
-| v2.0.0 | [#529](https://github.com/albert-einshutoin/cdn-security-framework/issues/529) | Contract Foundation / schema 2 / safe migration | Operational hardening; H01 / #1024 / #542 / #895 / #571 gates remain |
+| v2.0.0 | [#529](https://github.com/albert-einshutoin/cdn-security-framework/issues/529) | Contract Foundation / schema 2 / safe migration | H01 / #1024 / #542 / #895 / #571 |
 | v2.1.0 | [#531](https://github.com/albert-einshutoin/cdn-security-framework/issues/531) | Source-aware Contract Diff MVP | Planned product; #545 Entry, pilot and release gates remain. [PR #1090](https://github.com/albert-einshutoin/cdn-security-framework/pull/1090) is merged into dev/2.1-source-aware, not main |
 | A | [#533](https://github.com/albert-einshutoin/cdn-security-framework/issues/533) | Verification Core / accuracy and onboarding hardening | Bounded #1119 core implemented; product adoption and remaining hardening planned after #531 post-release review |
 | B | [#534](https://github.com/albert-einshutoin/cdn-security-framework/issues/534) | Runtime / Artifact & Deployment Verification | ローカル成果物の MVP、合成イベントのレビュー、保存済み記録の比較を実装。イベントとデプロイの残作業には Phase A の採用が必要 |
@@ -106,16 +106,15 @@ API 開発者がローカルで OpenAPI 3.0/3.1 を検査し、既存の Policy 
 
 ### 初回導入の実測（H01）と受入判断
 
-同じ RC を使い、評価者が英語版と日本語版の手順をそれぞれ実施します。依存関係の事前準備は計測から外します。空の環境への導入から最初の有用な Finding までの時間、本人によるルール・ルート・根拠の説明、補助の有無、ローカル Summary までの総時間と10分目標の結果を言語別に記録します。自動テストと AI による操作は補足資料です。
+**2.0.0 の受入方針（2026-12-29）**　同じRCで日英の導入手順をAIがそれぞれ実行し、オーナーが両方の記録を確認すれば、H01の本人実測を代替できます。評価者区分は `evaluatorClass=ai` です。自動テストの成功だけでは代替できません。
 
-- `evaluatorClass=novice` は候補の実装に関わっていない初学者の実測に限ります。
-- オーナーまたは実装者の実測は [PR #1182](https://github.com/albert-einshutoin/cdn-security-framework/pull/1182) に従い `evaluatorClass=maintainer` とします。検証器はこの値を受理します。初学者の理解度と10分目標は未確認のままです。
+各言語で依存関係の準備を計測から外し、空の環境への導入から最初の有用な指摘とローカルSummaryまでの時間、ルール・ルート・根拠の説明、補助や失敗、入力の保全を記録します。AIの所要時間から人間の理解度や10分目標は判定しません。初学者評価は公開後に [#545](https://github.com/albert-einshutoin/cdn-security-framework/issues/545) で追跡します。
 
-**2.0.0 の受入方針（2026-12-26）** — オーナー本人が日英の両方を実測し、`maintainer` として記録します。[#529](https://github.com/albert-einshutoin/cdn-security-framework/issues/529)、[#890](https://github.com/albert-einshutoin/cdn-security-framework/issues/890)、[#1024](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024)、[#542](https://github.com/albert-einshutoin/cdn-security-framework/issues/542)、[#895](https://github.com/albert-einshutoin/cdn-security-framework/issues/895) に残る初学者必須の記載との相違は、この決定を参照して照合します。初学者の理解度と10分目標は公開後に [#545](https://github.com/albert-einshutoin/cdn-security-framework/issues/545) で評価します。実測が済むまで、独立した技術監査を進めつつ #890・#1024・#542 の最終完了と RC GO を保留します。
+実際に人が評価した場合は、実装に関わらない初学者に `novice`、オーナーや実装者に `maintainer` を使います。新しいRCには日英両方の評価が必要です。[#890](https://github.com/albert-einshutoin/cdn-security-framework/issues/890) の導入受入と [#542](https://github.com/albert-einshutoin/cdn-security-framework/issues/542) の整合性を再確認し、対象と結果を [#895](https://github.com/albert-einshutoin/cdn-security-framework/issues/895) に記録します。
 
 ### 候補の選定から公開後まで
 
-1. **RC を固定する。** [#541](https://github.com/albert-einshutoin/cdn-security-framework/issues/541) の確認項目を引き継ぎ、修正を終えた main push の成功 run / attempt、source・harness・tree、tgz と consumer lock の SHA-256 を #1024 に記録します。[#887](https://github.com/albert-einshutoin/cdn-security-framework/issues/887)、[#889](https://github.com/albert-einshutoin/cdn-security-framework/issues/889)、[#891](https://github.com/albert-einshutoin/cdn-security-framework/issues/891) の監査と #890 の自動検証・H01 を同じ候補で照合します。
+1. **RC を固定する。** [#541](https://github.com/albert-einshutoin/cdn-security-framework/issues/541) の確認項目を引き継ぎ、修正を終えた main push の成功 run / attempt、source・harness・tree、tgz と consumer lock の SHA-256 を #1024 の監査と照合し、#895 に記録します。[#887](https://github.com/albert-einshutoin/cdn-security-framework/issues/887)、[#889](https://github.com/albert-einshutoin/cdn-security-framework/issues/889)、[#891](https://github.com/albert-einshutoin/cdn-security-framework/issues/891) の監査と #890 の自動検証・H01 を同じ候補で照合します。
 2. **公開準備の開始を判断する。** オーナーが #895 で対象 RC と判断理由を記録します。GO には #1024 完了、#542 PASS、#529 の公開前必須項目の P0 / P1 残件ゼロ、必須チェックとブランチ保護の確認が必要です。#895 の停止条件に該当すれば修正または範囲を縮小して再評価します。残せる制約は、主要な操作と製品・安全性・互換性の要件を守り、危険な回避策を要さず、文書・リリースノートと追跡先に明記したものに限ります。
 3. **正式版を照合する。** GO 後の [#571](https://github.com/albert-einshutoin/cdn-security-framework/issues/571) では `package.json` と `package-lock.json` の版を 2.0.0-rc.0 から 2.0.0 に変更し、`CHANGELOG.md` と `CHANGELOG.ja.md` を更新します。この4ファイルの許可された変更を超える場合は RC を選び直し、再評価範囲を確認します。
 4. **公開を別途承認する。** 最終 main push 成功後、オーナーは RC と正式版の識別情報、日英の評価、最終差分の影響を #890 の `CSF_H01_ASSESSED_V1` に結び付け、#895 に `CSF_RELEASE_APPROVAL_V1` を記録します。[公開手順](./supply-chain.ja.md)に従い、未充足ならタグ作成前に停止します。

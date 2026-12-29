@@ -75,7 +75,7 @@ deterministic wherever the input is supported, and an omitted or unsupported
 comparison is reported rather than guessed. OpenAPI, source analysis, policy,
 and runtime evidence are separate truths; none is proof of the others.
 
-Published: **1.4.0 / Policy schema 1**. The technical baseline checked on 2026-10-26 at main `31975ebcf9862ba040905c1a693fe17714b5a5fd` is **unpublished 2.0.0-rc.0 / Policy schema 2**, with explicit migration. [Candidate evidence](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024). H01 EN/JA is not performed; RC GO and publication remain pending.
+The published version is **1.4.0 / Policy schema 1**. The **unpublished 2.0.0-rc.0 / Policy schema 2** requires explicit migration. H01 allows owner-reviewed AI walkthroughs in English and Japanese for 2.0.0. See the [candidate audit](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024) and [decision for the specific RC](https://github.com/albert-einshutoin/cdn-security-framework/issues/895). Publication requires separate approval.
 
 ### Capability status
 
@@ -378,6 +378,6 @@ Evidence includes actual Node/npm/dependency versions and package-relative
 module/bin resolution. Action runtimes are separate from consumer Node. Linux is
 the hosted acceptance platform; macOS rehearsal is additional evidence, and
 Windows/network-filesystem parity is not claimed. This lane does not replace the
-rich acceptance and real EN/JA novice walkthrough tracked in #890, or authorize
+detailed acceptance and EN/JA H01 walkthroughs tracked in #890, or authorize
 publication/deployment. Restoring published 1.4.0 for rollback still requires the
 separate documented isolated environment and original policy bytes.

@@ -23,7 +23,7 @@ artifact に変換します。CDN / WAF の動作やアプリケーション認�
 どの Truth も別の Truth の証明とは扱いません。未対応・partial な解析は推測で
 補完せず、review 用 finding として報告します。
 
-公開済みは **1.4.0 / Policy schema 1**。2026-10-26に照合したmain `31975ebcf9862ba040905c1a693fe17714b5a5fd`の技術基準は、明示migrationを持つ**未公開2.0.0-rc.0 / Policy schema 2**です。[候補の証拠](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024)。H01 EN/JAは未実施で、RC GOと公開は未達です。
+公開済みは **1.4.0 / Policy schema 1** です。**未公開の2.0.0-rc.0 / Policy schema 2** には明示的な移行が必要です。日英のH01にはオーナーが確認するAI評価を使えます。[候補の証拠](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024)と[対象RCの判断](https://github.com/albert-einshutoin/cdn-security-framework/issues/895)を確認してください。公開には別途承認が必要です。
 
 ### Capability status
 

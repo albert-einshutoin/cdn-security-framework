@@ -70,7 +70,7 @@ deterministic finding を優先し、未対応または比較不能な部分は�
 OpenAPI、source analysis、policy、runtime evidence は別々の Truth であり、どれか
 1つが他の証明になるわけではありません。
 
-公開済みは **1.4.0 / Policy schema 1**。2026-10-26に照合したmain `31975ebcf9862ba040905c1a693fe17714b5a5fd`の技術基準は、明示migrationを持つ**未公開2.0.0-rc.0 / Policy schema 2**です。[候補の証拠](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024)。H01 EN/JAは未実施で、RC GOと公開は未達です。
+公開済みは **1.4.0 / Policy schema 1** です。**未公開の2.0.0-rc.0 / Policy schema 2** には明示的な移行が必要です。日英のH01にはオーナーが確認するAI評価を使えます。[候補の証拠](https://github.com/albert-einshutoin/cdn-security-framework/issues/1024)と[対象RCの判断](https://github.com/albert-einshutoin/cdn-security-framework/issues/895)を確認してください。公開には別途承認が必要です。
 
 ### Capability status
 
@@ -327,7 +327,7 @@ node node_modules/cdn-security-framework/scripts/policy-lint.js policy/security.
   * [Release compatibility matrix](docs/release-matrix.ja.md): Node 20.17.0 / 22 / 24 の証拠と cross-version digest 比較
   * [Deterministic output audit](docs/determinism-audit.ja.md): contract/report/golden の反復検証と privacy 境界
 * **公開手順（owner が開始）**:
-  1. [公開条件](docs/ROADMAP.ja.md)に沿って同じ候補の技術監査と日英の実測を完了し、オーナーが GO を記録します。
+  1. [公開条件](docs/ROADMAP.ja.md)に沿って同じ候補の技術監査と日英の導入評価を完了し、オーナーが GO を記録します。
   2. リリースPRは package・lock の版と日英の変更履歴に限定します。最終 main の成果物を照合し、[承認と公開手順](docs/supply-chain.ja.md)を実施します。
 * **npm 認証**:
   * 推奨: npm Trusted Publishing（OIDC, `npm publish --provenance`）
@@ -367,5 +367,5 @@ artifactコンテナのdigestとtgz SHA-256は別です。他の完全検証に�
 実Node/npm/依存versionとpackage相対のmodule/bin解決先を証拠に保存します。
 Action内部のruntimeとconsumer Nodeは別です。hosted受入はLinux、macOS rehearsalは
 追加証拠であり、Windows/network filesystemとの同等性は保証しません。
-#890の詳細自動受入・実際のEN/JA初学者評価や公開・deploy承認をこのlaneで代用しません。
+#890の詳細自動受入・日英のH01導入評価や公開・deploy承認をこのlaneで代用しません。
 公開1.4.0へのrollbackは、別途文書化した隔離環境と移行前policy bytesの復元が前提です。
